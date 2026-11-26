@@ -166,6 +166,13 @@
   .e-Vencido { background: #e6e8ec; color: #4a5263; }
   .e-Anulado { background: #fde2e2; color: #b42323; }
   .texto-rojo { color: #b42323; font-weight: 600; }
+  .e-Sin-retirar { background: #e8eefc; color: #1f4fbf; }
+  .e-Retiro-parcial { background: #fff4d6; color: #8a6200; }
+  .e-Retirada { background: #dcf5e7; color: #137a45; }
+  .e-Cerrada { background: #e6e8ec; color: #4a5263; }
+  .chip { display: inline-block; background: #eef1f6; border-radius: 6px; padding: 1px 7px; font-size: 12px; margin: 1px 3px 1px 0; color: #384152; white-space: nowrap; }
+  #tbRemOP td input { width: 90px; padding: 5px 8px; text-align: right; }
+  .det-remito { margin: 4px 0 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
   td input.desc { padding: 5px 8px; font-size: 14px; }
   #tbPresItems td input { padding: 5px 8px; font-size: 14px; }
 
@@ -255,6 +262,7 @@
     <section id="tab-presupuestos" class="panel hidden">
       <div class="pestanas" id="presPestanas">
         <button type="button" class="activa" data-vista="presupuestos">Presupuestos</button>
+        <button type="button" data-vista="ops">Órdenes de Pedido</button>
         <button type="button" data-vista="remitos">Remitos</button>
       </div>
       <div id="vistaPresupuestos">
@@ -265,8 +273,20 @@
         </div>
         <div class="tabla-wrap">
           <table>
-            <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Renglones</th><th>Vence</th><th class="num">Total</th><th>Estado</th><th>Remito</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Renglones</th><th>Vence</th><th class="num">Total</th><th>Estado</th><th>OP</th><th></th></tr></thead>
             <tbody id="tbPresupuestos"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="vistaOps" class="hidden">
+        <div class="resumen" id="resumenOps"></div>
+        <div class="toolbar">
+          <input id="buscarOp" placeholder="Buscar por N° de OP, cliente o artículo...">
+        </div>
+        <div class="tabla-wrap">
+          <table>
+            <thead><tr><th>OP</th><th>Fecha</th><th>Cliente</th><th>Presupuesto</th><th class="num">Total OP</th><th>Retirado</th><th>Remitos</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="tbOps"></tbody>
           </table>
         </div>
       </div>
@@ -278,7 +298,7 @@
         </div>
         <div class="tabla-wrap">
           <table>
-            <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Entrega</th><th>Presupuesto</th><th class="num">Total</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Entrega</th><th>Origen</th><th class="num">Total</th><th>Estado</th><th></th></tr></thead>
             <tbody id="tbRemitos"></tbody>
           </table>
         </div>
@@ -1194,8 +1214,8 @@
 <!-- ============ DIÁLOGO CONFIRMAR PRESUPUESTO ============ -->
 <dialog id="dlgConfirmarPres">
   <form id="frmConfirmarPres">
-    <h2 id="tituloConfirmarPres">Confirmar presupuesto</h2>
-    <div class="aviso" style="margin-bottom:12px">Tildá lo que el cliente acepta. Con eso se genera el <b>remito</b>: sale el stock y se suma a la cuenta corriente del cliente. Lo que no tildes se descarta y el presupuesto se cierra.</div>
+    <h2 id="tituloConfirmarPres">Aceptar presupuesto</h2>
+    <div class="aviso" style="margin-bottom:12px">Tildá lo que el cliente acepta. Con eso se genera la <b>Orden de Pedido</b>: no mueve stock ni genera deuda. El cliente retira con remitos y la deuda nace con la factura. Lo que no tildes se descarta y el presupuesto se cierra.</div>
     <div class="muted" id="confPresCliente" style="margin-bottom:6px"></div>
     <table class="mini">
       <thead><tr><th><input type="checkbox" id="confTodos" checked title="Todos"></th><th>Artículo / descripción</th><th>Cant.</th><th class="num">P. unitario</th><th class="num">Subtotal</th><th>Stock</th></tr></thead>
@@ -1203,13 +1223,68 @@
     </table>
     <div class="totales">
       <div><span>Presupuestado</span><span id="confPresupuestado"></span></div>
-      <div class="grande"><span>Va al remito</span><span id="confAlRemito"></span></div>
+      <div class="grande"><span>Va a la Orden de Pedido</span><span id="confAlRemito"></span></div>
     </div>
     <div class="grid" style="margin-top:12px">
-      <div><label>Entregar en / retira</label><input name="entrega" placeholder="Dirección de entrega o quién retira"></div>
-      <div><label>Notas del remito</label><input name="notas"></div>
+      <div class="hidden"><input name="entrega"></div>
+      <div class="full"><label>Notas de la Orden de Pedido</label><input name="notas" placeholder="Si lo dejás vacío, se copian las del presupuesto"></div>
     </div>
     <div class="aviso fuerte hidden" id="confParcial" style="margin-top:12px"></div>
+    <div class="botones">
+      <button type="button" data-cerrar>Cancelar</button>
+      <button type="submit" class="primary">Generar Orden de Pedido</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ DIÁLOGO ORDEN DE PEDIDO ============ -->
+<dialog id="dlgOP" class="ancho">
+  <form id="frmOP" method="dialog">
+    <h2 id="tituloOP">Orden de Pedido</h2>
+    <div class="muted" id="opCabecera" style="margin-bottom:10px"></div>
+    <div class="aviso fuerte hidden" id="opMotivo" style="margin-bottom:10px"></div>
+    <table class="mini">
+      <thead><tr><th>Descripción</th><th>Pedido</th><th>Retirado</th><th>Pendiente</th><th class="num">P. unitario</th><th>Remitos</th></tr></thead>
+      <tbody id="tbOpItems"></tbody>
+    </table>
+    <div class="totales">
+      <div><span>Total de la OP</span><span id="opTotal"></span></div>
+      <div><span>Retirado (remitos valorizados)</span><span id="opRetirado"></span></div>
+      <div><span>Facturado</span><span id="opFacturado"></span></div>
+      <div class="grande"><span>Pendiente de retirar</span><span id="opPendiente"></span></div>
+    </div>
+    <div class="ayuda" style="margin-top:8px">La Orden de Pedido y los remitos no generan deuda: la deuda nace con la factura. Los remitos descuentan stock.</div>
+    <div class="botones">
+      <button type="button" class="danger izq hidden" id="btnCerrarOP">Anular / cerrar OP…</button>
+      <button type="button" id="btnImprimirOP">Imprimir OP</button>
+      <button type="button" data-cerrar>Cerrar</button>
+      <button type="button" class="primary hidden" id="btnRemitoOP">Nuevo remito (retiro)</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ DIÁLOGO REMITO DESDE LA OP ============ -->
+<dialog id="dlgRemitoOP" class="ancho">
+  <form id="frmRemitoOP">
+    <h2 id="tituloRemitoOP">Nuevo remito</h2>
+    <div class="muted" id="remOPCabecera" style="margin-bottom:8px"></div>
+    <table class="mini">
+      <thead><tr><th>Descripción</th><th>Pendiente</th><th>Retira ahora</th><th>Stock</th><th class="num">P. unitario</th><th class="num">Subtotal</th><th></th></tr></thead>
+      <tbody id="tbRemOP"></tbody>
+    </table>
+    <div class="ayuda"><button type="button" class="sm" id="btnRemOPTodo">Todo lo pendiente</button> <button type="button" class="sm" id="btnRemOPNada">Nada</button> · Los renglones con 0 no van en el remito.</div>
+    <label style="margin-top:10px">Agregar algo que no es de la OP (va en este remito y se factura igual)</label>
+    <div class="fila-rep">
+      <input id="remOPArticulo" list="dlArticulos" placeholder="Buscar artículo o escanear código de barras">
+      <input id="remOPCantidad" type="number" min="1" step="1" value="1" title="Cantidad">
+      <input id="remOPPrecio" type="number" min="0" step="0.01" placeholder="Precio unit.">
+      <button type="button" id="btnRemOPAgregar">Agregar</button>
+    </div>
+    <div class="totales"><div class="grande"><span>Total del remito (valorizado)</span><span id="remOPTotal"></span></div></div>
+    <div class="grid" style="margin-top:10px">
+      <div><label>Entregar en / retira</label><input name="entrega" placeholder="Dirección de entrega o quién retira"></div>
+      <div><label>Notas</label><input name="notas"></div>
+    </div>
     <div class="botones">
       <button type="button" data-cerrar>Cancelar</button>
       <button type="submit" class="primary">Generar remito</button>
@@ -3260,7 +3335,7 @@ function renderItemsVenta() {
   const editable = !$('#frmVenta').elements.id.value;
   $('#tbVentaItems').innerHTML = itemsVenta.length ? itemsVenta.map((i, n) => `
     <tr>
-      <td>${esc(i.etiqueta)}${i.descripcion && i.articulo_id && editable ? `<br><small class="muted">${esc(articulos.find(a => a.id === i.articulo_id)?.descripcion)}</small>` : ''}${i.cobrado ? `<br><small class="muted">ya cobrado ${dinero(i.cobrado)}</small>` : ''}</td><td>${i.cantidad}</td><td class="num">${dinero(i.precio_unitario)}</td><td class="num">${dinero(i.cantidad * i.precio_unitario)}</td>
+      <td>${esc(i.etiqueta)}${i.descripcion && i.articulo_id && editable ? `<br><small class="muted">${esc(articulos.find(a => a.id === i.articulo_id)?.descripcion)}</small>` : ''}${i.cobrado ? `<br><small class="muted">ya cobrado ${dinero(i.cobrado)}</small>` : ''}${i.detalle?.length ? `<ul class="det-remito">${i.detalle.map(d => `<li>${esc(d.descripcion || articulos.find(a => a.id === d.articulo_id)?.descripcion || '')} · ${d.cantidad} × ${dinero(d.precio_unitario)}</li>`).join('')}</ul>` : ''}</td><td>${i.cantidad}</td><td class="num">${dinero(i.precio_unitario)}</td><td class="num">${dinero(i.cantidad * i.precio_unitario)}</td>
       <td class="acciones">${editable ? `<button type="button" class="sm danger" onclick="quitarItemVenta(${n})">Quitar</button>` : ''}</td>
     </tr>`).join('') : `<tr><td colspan="5" class="vacio" style="padding:12px">Agregá artículos a la venta</td></tr>`;
   actualizarTotalesVenta();
@@ -3288,11 +3363,16 @@ $('#frmVenta [name=condicion]').addEventListener('change', e => $('#ventaMedioBo
 // ---------- Traer órdenes y abonos pendientes del cliente ----------
 function pendientesParaVenta(clienteId) {
   const usados = new Set(itemsVenta.map(i => i.orden_id ? `Orden-${i.orden_id}` : i.cargo_id ? `Cargo-${i.cargo_id}` : i.remito_id ? `Remito-${i.remito_id}` : ''));
+  if (usaPresupuestos()) {
+    // remitos sin facturar del cliente (no están en la cuenta corriente: la deuda nace con la factura)
+    return remitos.filter(r => r.cliente_id === clienteId && !r.anulado && !r.venta_id && !usados.has(`Remito-${r.id}`))
+      .map(r => ({ tipo: 'Remito', id: r.id, fecha: r.fecha, total: Number(r.total), cobrado: 0,
+                   detalle: `Remito ${nro(r.id)}${r.op_id ? ' · OP ' + nro(r.op_id) : ' · directo'}${r.entrega ? ' · ' + r.entrega : ''}` }))
+      .sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+  }
   return Object.values(saldoDoc).filter(s => {
     if (s.cliente_id !== clienteId || s.tipo === 'Venta' || s.comprobante_id || usados.has(`${s.tipo}-${s.id}`)) return false;
-    // el remito se trae aunque ya esté cobrado: igual hay que facturarlo (o cerrarlo "sin comprobante fiscal")
-    if (s.tipo === 'Remito') return s.total > 0;
-    if (usaPresupuestos()) return false;
+    if (s.tipo === 'Remito') return false;
     if (redondear(s.total - s.cobrado) <= 0) return false;
     return s.tipo === 'Cargo' || ordenes.find(o => o.id === s.id)?.estado === 'Entregado';
   }).sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
@@ -3304,21 +3384,31 @@ function actualizarTraer() {
   $('#ventaTraerBox').classList.toggle('hidden', !n);
   $('#btnTraerPendientes').textContent = usaPresupuestos() ? `Traer remitos pendientes del cliente (${n})` : `Traer órdenes / abonos pendientes del cliente (${n})`;
 }
+let listaTraer = [];
 $('#btnTraerPendientes').addEventListener('click', () => {
-  const lista = pendientesParaVenta(Number($('#frmVenta [name=cliente_id]').value));
+  const lista = listaTraer = pendientesParaVenta(Number($('#frmVenta [name=cliente_id]').value));
   $('#listaTraer').innerHTML = lista.map(s => `
     <label><input type="checkbox" value="${s.tipo}-${s.id}" checked>
       <span>${esc(s.detalle)}<br><small class="muted">${fecha(s.fecha)}${s.cobrado ? ' · ya cobrado ' + dinero(s.cobrado) : ''}</small></span>
       <span class="imp">${dinero(s.total)}</span></label>`).join('');
   $('#dlgTraer').showModal();
 });
-$('#frmTraer').addEventListener('submit', e => {
+$('#frmTraer').addEventListener('submit', async e => {
   e.preventDefault();
-  $$('#listaTraer input:checked').forEach(ch => {
-    const s = saldoDoc[ch.value];
+  const elegidos = $$('#listaTraer input:checked').map(ch => listaTraer.find(s => `${s.tipo}-${s.id}` === ch.value)).filter(Boolean);
+  // los remitos se muestran con sus artículos (descripción, cantidad y precio)
+  const idsRem = elegidos.filter(s => s.tipo === 'Remito').map(s => s.id);
+  let detRem = [];
+  if (idsRem.length) {
+    const { data, error } = await sb.from('remito_items').select('*').in('remito_id', idsRem).order('id');
+    if (error) return toast(mensajeError(error, 'Error al traer los remitos'), true);
+    detRem = data;
+  }
+  elegidos.forEach(s => {
     const clave = { Orden: 'orden_id', Cargo: 'cargo_id', Remito: 'remito_id' }[s.tipo];
     itemsVenta.push({ [clave]: s.id, cantidad: 1, precio_unitario: s.total, cobrado: s.cobrado,
-      etiqueta: s.tipo === 'Remito' ? `${s.detalle} · se factura entero (${fecha(s.fecha)})` : s.detalle });
+      etiqueta: s.tipo === 'Remito' ? `${s.detalle} (${fecha(s.fecha)}) · se factura entero` : s.detalle,
+      detalle: s.tipo === 'Remito' ? detRem.filter(d => d.remito_id === s.id) : null });
   });
   $('#dlgTraer').close();
   renderItemsVenta();
@@ -3415,8 +3505,7 @@ $('#frmVenta').addEventListener('submit', async e => {
   if (condicion === 'Cuenta corriente') {
     const sub = itemsVenta.reduce((t, i) => t + i.cantidad * Number(i.precio_unitario), 0);
     const tot = sub + redondear(sub * Number(f.elements.percepcion_pct.value || 0) / 100);
-    const deRemitos = itemsVenta.filter(i => i.remito_id).reduce((t, i) => t + Number(i.precio_unitario), 0);   // ya estaban en la cuenta
-    if (!controlarCredito(f.elements.cliente_id.value, tot - deRemitos)) return;
+    if (!controlarCredito(f.elements.cliente_id.value, tot)) return;   // la deuda nace con la factura (remitos incluidos)
   }
   if (condicion === 'Contado' && f.elements.medio.value === 'Efectivo' && !turno) return toast('La caja está cerrada: abrí un turno para cobrar en efectivo, o elegí otro medio o cuenta corriente.', true);
   if (txt('nro_factura') && f.elements.tipo_comprobante.value === 'Sin comprobante fiscal') return toast('Elegí el tipo de factura para cargar el número.', true);
@@ -3536,7 +3625,7 @@ window.imprimirVenta = async id => {
 
 // ======================= PRESUPUESTOS Y REMITOS =======================
 // Solo se usan si en Negocio se eligió "Presupuestos y remitos" (en lugar de órdenes de servicio)
-let presupuestos = [], remitos = [];
+let presupuestos = [], remitos = [], ordenesPedido = [], opItems = [];
 let docAbierto = null;          // { clase: 'presupuesto' | 'remito', ...registro } o null si es nuevo
 let itemsDoc = [];              // renglones del presupuesto / remito que se está editando
 const usaPresupuestos = () => !!negocio.usa_presupuestos;
@@ -3547,13 +3636,16 @@ const estadoRemito = r => r.anulado ? 'Anulado' : r.venta_id ? 'Facturado' : 'Si
 
 async function cargarPresupuestos() {
   if (!usaPresupuestos() || !esStaff()) return;
-  const [p, r] = await Promise.all([
+  const [p, r, o, oi] = await Promise.all([
     sb.from('presupuestos').select('*, clientes(nombre, razon_social, cuit, condicion_iva, direccion, telefono), presupuesto_items(count)').order('id', { ascending: false }).limit(1000),
     sb.from('remitos').select('*, clientes(nombre, razon_social, cuit, condicion_iva, direccion, telefono)').order('id', { ascending: false }).limit(1000),
+    sb.from('ordenes_pedido').select('*, clientes(nombre, razon_social, cuit, condicion_iva, direccion, telefono)').order('id', { ascending: false }).limit(1000),
+    sb.from('op_items_estado').select('*').order('id').limit(5000),
   ]);
-  if (p.error || r.error) return toast(mensajeError(p.error || r.error, 'Error al cargar presupuestos'), true);
-  presupuestos = p.data; remitos = r.data;
-  renderPresupuestos(); renderRemitos();
+  const err = p.error || r.error || o.error || oi.error;
+  if (err) return toast(mensajeError(err, 'Error al cargar presupuestos'), true);
+  presupuestos = p.data; remitos = r.data; ordenesPedido = o.data; opItems = oi.data;
+  renderPresupuestos(); renderOps(); renderRemitos();
 }
 
 let filtroPres = '';
@@ -3574,8 +3666,8 @@ function renderPresupuestos() {
       <td><b>${nro(p.id)}</b></td><td>${fecha(p.fecha)}</td><td>${esc(p.clientes?.nombre ?? 'Sin cliente')}</td>
       <td>${p.presupuesto_items?.[0]?.count ?? ''}</td><td>${fecha(p.valido_hasta)}</td><td class="num">${dinero(p.total)}</td>
       <td><span class="badge ${claseEstado(e)}">${e}</span></td>
-      <td>${p.remito_id ? `<a href="#" onclick="verRemito(${p.remito_id});return false">R ${nro(p.remito_id)}</a>` : '<span class="muted">—</span>'}</td>
-      <td class="acciones"><button class="sm" onclick="verPresupuesto(${p.id})">Ver</button> <button class="sm" onclick="imprimirPresupuesto(${p.id})">Imprimir</button>${p.estado === 'Pendiente' ? ` <button class="sm ok" onclick="confirmarPresupuesto(${p.id})">Confirmar</button>` : ''}${['Confirmado', 'Confirmado parcial', 'Anulado'].includes(p.estado) || presVencido(p) ? ` <button class="sm" onclick="copiarPresupuesto(${p.id})" title="Nuevo presupuesto con los mismos artículos">Copiar</button>` : ''}</td>
+      <td>${p.op_id ? `<a href="#" onclick="verOP(${p.op_id});return false">OP ${nro(p.op_id)}</a>` : p.remito_id ? `<a href="#" onclick="verRemito(${p.remito_id});return false">R ${nro(p.remito_id)}</a>` : '<span class="muted">—</span>'}</td>
+      <td class="acciones"><button class="sm" onclick="verPresupuesto(${p.id})">Ver</button> <button class="sm" onclick="imprimirPresupuesto(${p.id})">Imprimir</button>${p.estado === 'Pendiente' ? ` <button class="sm ok" onclick="confirmarPresupuesto(${p.id})">Aceptar</button>` : ''}${['Confirmado', 'Confirmado parcial', 'Anulado'].includes(p.estado) || presVencido(p) ? ` <button class="sm" onclick="copiarPresupuesto(${p.id})" title="Nuevo presupuesto con los mismos artículos">Copiar</button>` : ''}</td>
     </tr>`;
   }).join('') : `<tr><td colspan="9" class="vacio">No hay presupuestos para mostrar</td></tr>`;
 }
@@ -3594,9 +3686,9 @@ function renderRemitos() {
     const e = estadoRemito(r);
     return `<tr class="${r.anulado ? 'anulado' : ''}">
       <td><b>${nro(r.id)}</b></td><td>${fecha(r.fecha)}</td><td>${esc(r.clientes?.nombre ?? '')}</td><td>${esc(r.entrega ?? '')}</td>
-      <td>${r.presupuesto_id ? `<a href="#" onclick="verPresupuesto(${r.presupuesto_id});return false">P ${nro(r.presupuesto_id)}</a>` : '<span class="muted">Directo</span>'}</td>
+      <td>${r.op_id ? `<a href="#" onclick="verOP(${r.op_id});return false">OP ${nro(r.op_id)}</a>` : r.presupuesto_id ? `<a href="#" onclick="verPresupuesto(${r.presupuesto_id});return false">P ${nro(r.presupuesto_id)}</a>` : '<span class="muted">Directo</span>'}</td>
       <td class="num">${dinero(r.total)}</td>
-      <td><span class="badge ${e === 'Anulado' ? 'rojo' : e === 'Facturado' ? 'verde' : 'amarillo'}">${e === 'Facturado' ? 'En venta #' + r.venta_id : e}</span> ${!r.anulado && !r.venta_id ? estadoCobro('Remito', r.id, true) : ''}</td>
+      <td><span class="badge ${e === 'Anulado' ? 'rojo' : e === 'Facturado' ? 'verde' : 'amarillo'}">${e === 'Facturado' ? 'En venta #' + r.venta_id : e}</span></td>
       <td class="acciones"><button class="sm" onclick="verRemito(${r.id})">Ver</button> <button class="sm" onclick="imprimirRemito(${r.id})">Imprimir</button></td>
     </tr>`;
   }).join('') : `<tr><td colspan="8" class="vacio">No hay remitos para mostrar</td></tr>`;
@@ -3608,6 +3700,7 @@ $('#presPestanas').addEventListener('click', e => {
   $$('#presPestanas button').forEach(x => x.classList.toggle('activa', x === b));
   $('#vistaPresupuestos').classList.toggle('hidden', b.dataset.vista !== 'presupuestos');
   $('#vistaRemitos').classList.toggle('hidden', b.dataset.vista !== 'remitos');
+  $('#vistaOps').classList.toggle('hidden', b.dataset.vista !== 'ops');
 });
 
 // ---------- Editor (presupuesto o remito directo) ----------
@@ -3621,7 +3714,7 @@ function abrirDoc(clase, d = null, items = []) {
   f.elements.id.value = d?.id ?? '';
   llenarSelectClientes(f.elements.cliente_id, d?.cliente_id ?? '', false);
   if (esPres) f.elements.cliente_id.options[0].textContent = '— Sin cliente (se elige al confirmar) —';
-  $('#presLblCliente').textContent = esPres ? 'Cliente' : 'Cliente * (el remito va a su cuenta corriente)';
+  $('#presLblCliente').textContent = esPres ? 'Cliente' : 'Cliente * (habilitado para cuenta corriente)';
   f.elements.lista.value = String(d?.lista_precios ?? 1);
   f.elements.notas.value = d?.notas ?? '';
   f.elements.entrega.value = d?.entrega ?? '';
@@ -3637,17 +3730,20 @@ function abrirDoc(clase, d = null, items = []) {
   $('#tituloPresupuesto').textContent = titulo + (d ? ` · ${esPres ? estadoPres(d) : estadoRemito(d)}` : '');
   // aviso del estado
   let aviso = '';
-  if (esPres && d?.remito_id) aviso = `Confirmado: generó el remito ${nro(d.remito_id)}.` + (d.estado === 'Confirmado parcial' ? ' Los renglones tachados no se confirmaron.' : '');
+  if (esPres && d?.op_id) aviso = `Aceptado: generó la Orden de Pedido ${nro(d.op_id)}.` + (d.estado === 'Confirmado parcial' ? ' Los renglones tachados no se aceptaron.' : '');
+  else if (esPres && d?.remito_id) aviso = `Confirmado: generó el remito ${nro(d.remito_id)}.` + (d.estado === 'Confirmado parcial' ? ' Los renglones tachados no se confirmaron.' : '');
   if (esPres && d && presVencido(d)) aviso = `Venció el ${fecha(d.valido_hasta)}. Podés cambiar la fecha y los precios antes de confirmarlo.`;
   if (!esPres && d?.venta_id) aviso = `Facturado en la venta #${d.venta_id}.`;
-  if (!esPres && d?.anulado) aviso = 'Remito anulado: el stock volvió y salió de la cuenta corriente.';
-  if (!esPres && !d) aviso = 'El remito descuenta el stock y suma a la cuenta corriente del cliente. Después se factura desde Ventas con "Traer remitos pendientes".';
+  if (!esPres && d?.anulado) aviso = 'Remito anulado: el stock volvió.';
+  if (!esPres && d?.op_id && !d.anulado && !d.venta_id) aviso = `Remito de la Orden de Pedido ${nro(d.op_id)}. Se factura desde Ventas con "Traer remitos pendientes".`;
+  if (!esPres && !d) aviso = 'Remito directo (sin Orden de Pedido): descuenta el stock pero no genera deuda. La deuda nace cuando lo facturás desde Ventas con "Traer remitos pendientes".';
   $('#presAviso').innerHTML = esc(aviso);
   $('#presAviso').classList.toggle('hidden', !aviso);
   $('#btnGuardarPres').textContent = esPres ? 'Guardar presupuesto' : 'Generar remito';
   $('#btnGuardarPres').classList.toggle('hidden', !editable);
   $('#btnImprimirPres').classList.toggle('hidden', !d);
   $('#btnConfirmarPres').classList.toggle('hidden', !(esPres && d?.estado === 'Pendiente'));
+  $('#btnConfirmarPres').textContent = 'Aceptar → Orden de Pedido';
   const anulable = esPres ? d?.estado === 'Pendiente' : d && !d.anulado && !d.venta_id && puedeAnular();
   $('#btnAnularPres').classList.toggle('hidden', !anulable);
   const s = !esPres && d && !d.anulado && !d.venta_id ? saldoDoc[`Remito-${d.id}`] : null;
@@ -3659,7 +3755,7 @@ function abrirDoc(clase, d = null, items = []) {
 }
 
 function renderItemsDoc() {
-  const editable = docEditable(), conf = docAbierto?.clase === 'presupuesto' && docAbierto?.remito_id;
+  const editable = docEditable(), conf = docAbierto?.clase === 'presupuesto' && (docAbierto?.remito_id || docAbierto?.op_id);
   $('#tbPresItems').innerHTML = itemsDoc.length ? itemsDoc.map((i, n) => {
     const a = articulos.find(x => x.id === i.articulo_id);
     const cod = a ? `${a.codigo || '#' + a.id}${a.tipo === 'Producto' ? ' · stock ' + a.stock : ''}` : '';
@@ -3747,8 +3843,8 @@ $('#frmPresupuesto').addEventListener('submit', async e => {
     toast(`Presupuesto ${nro(id)} guardado`);
     await cargarPresupuestos();
   } else {
-    if (!cliente) return toast('El remito va a la cuenta corriente: elegí un cliente.', true);
-    if (!controlarCredito(cliente, itemsDoc.reduce((t, i) => t + Number(i.cantidad) * Number(i.precio_unitario), 0))) return;
+    if (!cliente) return toast('Elegí el cliente del remito.', true);
+    if (!puedeRemito(cliente)) return;
     const { data: id, error } = await sb.rpc('crear_remito', {
       p_cliente_id: cliente, p_lista: listaDeDoc(), p_items: itemsParaGuardar(), p_entrega: f.entrega.value, p_notas: f.notas.value });
     if (error) return toast(mensajeError(error, 'Error al generar el remito'), true);
@@ -3797,9 +3893,8 @@ $('#btnAnularPres').addEventListener('click', async () => {
     if (error) return toast(mensajeError(error, 'No se pudo anular'), true);
     toast(`Presupuesto ${nro(d.id)} anulado`);
   } else {
-    if (!confirm(`¿Anular el remito ${nro(d.id)}?\n\nLos artículos vuelven al stock y sale de la cuenta corriente del cliente.` +
-      (d.presupuesto_id ? `\nEl presupuesto ${nro(d.presupuesto_id)} vuelve a quedar pendiente.` : '') +
-      '\nSi tenía cobros, quedan a cuenta del cliente.')) return;
+    if (!confirm(`¿Anular el remito ${nro(d.id)}?\n\nLos artículos vuelven al stock.` +
+      (d.op_id ? `\nLo retirado vuelve a quedar pendiente en la Orden de Pedido ${nro(d.op_id)}.` : d.presupuesto_id ? `\nEl presupuesto ${nro(d.presupuesto_id)} vuelve a quedar pendiente.` : ''))) return;
     const { error } = await sb.rpc('anular_remito', { p_id: d.id });
     if (error) return toast(mensajeError(error, 'No se pudo anular'), true);
     toast(`Remito ${nro(d.id)} anulado`);
@@ -3816,18 +3911,17 @@ window.confirmarPresupuesto = async id => {
     toast('Para confirmar, el presupuesto tiene que tener un cliente: elegilo y guardá.', true);
     return verPresupuesto(id);
   }
-  if (!clientes.find(c => c.id === p.cliente_id)?.cta_cte_habilitada)
-    return toast('El remito va a la cuenta corriente y este cliente no está habilitado: solo contado. Vendele desde Ventas o pedí que lo habiliten.', true);
+  if (!puedeRemito(p.cliente_id)) return;
   const items = await itemsDe('presupuesto', id); if (!items) return;
   presAConfirmar = p; itemsConfirmar = items;
   const f = $('#frmConfirmarPres');
   f.reset();
-  $('#tituloConfirmarPres').textContent = `Confirmar presupuesto ${nro(p.id)}`;
+  $('#tituloConfirmarPres').textContent = `Aceptar presupuesto ${nro(p.id)}`;
   $('#confPresCliente').textContent = `${p.clientes?.nombre ?? ''} · Lista ${p.lista_precios} · precios del presupuesto` + (presVencido(p) ? ` · vencido el ${fecha(p.valido_hasta)}` : '');
   $('#tbConfItems').innerHTML = items.map(i => {
     const a = articulos.find(x => x.id === i.articulo_id);
     const falta = a && a.tipo === 'Producto' && a.stock < i.cantidad;
-    return `<tr><td><input type="checkbox" value="${i.id}" ${falta ? '' : 'checked'}></td><td>${esc(i.descripcion || a?.descripcion || '')}</td><td>${i.cantidad}</td>
+    return `<tr><td><input type="checkbox" value="${i.id}" checked></td><td>${esc(i.descripcion || a?.descripcion || '')}</td><td>${i.cantidad}</td>
       <td class="num">${dinero(i.precio_unitario)}</td><td class="num">${dinero(i.cantidad * i.precio_unitario)}</td>
       <td>${a?.tipo === 'Producto' ? (falta ? `<span class="badge rojo">quedan ${a.stock}</span>` : a.stock) : '—'}</td></tr>`;
   }).join('');
@@ -3844,7 +3938,7 @@ function actualizarConfirmar() {
   $('#confTodos').checked = marcados.size === itemsConfirmar.length;
   const parcial = marcados.size > 0 && marcados.size < itemsConfirmar.length;
   $('#confParcial').classList.toggle('hidden', !parcial);
-  $('#confParcial').innerHTML = `Confirmación parcial: ${marcados.size} de ${itemsConfirmar.length} renglones. El presupuesto queda como <b>Confirmado parcial</b> y lo no tildado se descarta.`;
+  $('#confParcial').innerHTML = `Aceptación parcial: ${marcados.size} de ${itemsConfirmar.length} renglones. El presupuesto queda como <b>Confirmado parcial</b> y lo no tildado se descarta.`;
 }
 $('#tbConfItems').addEventListener('change', actualizarConfirmar);
 $('#confTodos').addEventListener('change', e => { $$('#tbConfItems input').forEach(c => c.checked = e.target.checked); actualizarConfirmar(); });
@@ -3852,14 +3946,13 @@ $('#frmConfirmarPres').addEventListener('submit', async e => {
   e.preventDefault();
   const ids = $$('#tbConfItems input:checked').map(c => Number(c.value));
   if (!ids.length) return toast('Tildá al menos un renglón.', true);
-  if (!controlarCredito(presAConfirmar.cliente_id, itemsConfirmar.filter(i => ids.includes(i.id)).reduce((t, i) => t + i.cantidad * i.precio_unitario, 0))) return;
   const f = $('#frmConfirmarPres').elements;
-  const { data: remitoId, error } = await sb.rpc('confirmar_presupuesto', { p_id: presAConfirmar.id, p_items: ids, p_entrega: f.entrega.value, p_notas: f.notas.value });
-  if (error) return toast(mensajeError(error, 'No se pudo confirmar'), true);
+  const { data: opId, error } = await sb.rpc('confirmar_presupuesto', { p_id: presAConfirmar.id, p_items: ids, p_entrega: null, p_notas: f.notas.value });
+  if (error) return toast(mensajeError(error, 'No se pudo aceptar'), true);
   $('#dlgConfirmarPres').close();
-  toast(`Remito ${nro(remitoId)} generado`);
-  await Promise.all([cargarPresupuestos(), refrescarMovimientos()]);
-  if (confirm(`Remito ${nro(remitoId)} generado. ¿Imprimirlo para que lo firme quien recibe?`)) imprimirRemito(remitoId);
+  toast(`Orden de Pedido ${nro(opId)} generada`);
+  await cargarPresupuestos();
+  verOP(opId);
 });
 
 // ---------- Impresiones ----------
@@ -3891,12 +3984,181 @@ window.imprimirRemito = async id => {
   const items = await itemsDe('remito', id) || [];
   escribirImpresion(w, `Remito ${nro(id)}`, `REMITO<br>N° ${nro(id)}<div style="font-size:13px;font-weight:normal">${fecha(r.fecha)}</div>`,
     `${r.anulado ? '<div class="marca">REMITO ANULADO</div>' : ''}
-    ${datosClienteImp(r.clientes)}${filaImp('Entregar en / retira', r.entrega)}${r.presupuesto_id ? filaImp('Presupuesto', 'N° ' + nro(r.presupuesto_id)) : ''}${filaImp('Notas', r.notas)}</table>
+    ${datosClienteImp(r.clientes)}${filaImp('Entregar en / retira', r.entrega)}${r.op_id ? filaImp('Orden de Pedido', 'N° ' + nro(r.op_id)) : r.presupuesto_id ? filaImp('Presupuesto', 'N° ' + nro(r.presupuesto_id)) : ''}${filaImp('Notas', r.notas)}</table>
     <h3>Mercadería entregada</h3>
     <table class="items"><tr><th>Código</th><th>Descripción</th><th class="r">Cant.</th><th class="r">P. unitario</th><th class="r">Subtotal</th></tr>${filasItemsImp(items)}</table>
     <table class="tot"><tr><td>Total</td><td>${dinero(r.total)}</td></tr></table>
     <div class="firmas"><div>Firma y aclaración de quien recibe</div><div>DNI · Fecha</div></div>
     <div class="aviso">Remito interno. Documento no válido como factura.</div>`);
+};
+
+
+// ---------- Órdenes de Pedido ----------
+let filtroOp = '';
+const itemsDeOP = id => opItems.filter(i => i.op_id === id);
+function estadoOP(op) {
+  if (op.estado !== 'Abierta') return op.estado;
+  const it = itemsDeOP(op.id);
+  const ret = it.reduce((t, i) => t + i.retirado, 0), pend = it.reduce((t, i) => t + i.pendiente, 0);
+  return ret === 0 ? 'Sin retirar' : pend === 0 ? 'Retirada' : 'Retiro parcial';
+}
+const remitosDeOP = id => remitos.filter(r => r.op_id === id && !r.anulado);
+// remitos y OP: solo clientes habilitados para cuenta corriente y nunca Consumidor Final
+function puedeRemito(clienteId) {
+  const c = clientes.find(x => x.id === Number(clienteId));
+  if (!c) return true;
+  if (c.condicion_iva === 'Consumidor Final') { toast('A un Consumidor Final no se le hacen Órdenes de Pedido ni remitos: vendele desde Ventas.', true); return false; }
+  if (!c.cta_cte_habilitada) { toast(`"${c.nombre}" no está habilitado para cuenta corriente: no puede tener Orden de Pedido ni remitos. Vendele desde Ventas o pedí que lo habiliten.`, true); return false; }
+  return true;
+}
+function renderOps() {
+  const estados = ['Sin retirar', 'Retiro parcial', 'Retirada', 'Cerrada', 'Anulada'];
+  const cuenta = e => ordenesPedido.filter(o => estadoOP(o) === e).length;
+  $('#resumenOps').innerHTML = [['', 'Todas', ordenesPedido.filter(o => o.estado !== 'Anulada').length], ...estados.map(e => [e, `<span class="badge ${claseEstado(e)}">${e}</span>`, cuenta(e)])]
+    .map(([k, et, n]) => `<div class="tarj-estado${filtroOp === k ? ' activa' : ''}${n ? '' : ' cero'}" data-estado="${k}"><b>${n}</b>${et}</div>`).join('');
+  const q = $('#buscarOp').value.trim().toLowerCase();
+  const lista = ordenesPedido.filter(o => {
+    const e = estadoOP(o);
+    if (filtroOp ? e !== filtroOp : e === 'Anulada') return false;
+    return !q || [nro(o.id), o.id, o.clientes?.nombre, o.clientes?.razon_social, ...itemsDeOP(o.id).map(i => i.descripcion)].some(x => String(x ?? '').toLowerCase().includes(q));
+  });
+  $('#tbOps').innerHTML = lista.length ? lista.map(o => {
+    const e = estadoOP(o), it = itemsDeOP(o.id);
+    const ped = it.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0), ret = it.reduce((t, i) => t + i.retirado * i.precio_unitario, 0);
+    const pend = it.reduce((t, i) => t + i.pendiente, 0);
+    return `<tr>
+      <td><b>${nro(o.id)}</b></td><td>${fecha(o.fecha)}</td><td>${esc(o.clientes?.nombre ?? '')}</td>
+      <td>${o.presupuesto_id ? `<a href="#" onclick="verPresupuesto(${o.presupuesto_id});return false">P ${nro(o.presupuesto_id)}</a>` : ''}</td>
+      <td class="num">${dinero(o.total)}</td><td>${ped ? Math.round(ret / ped * 100) : 0} %</td>
+      <td>${remitosDeOP(o.id).map(r => `<a href="#" class="chip" onclick="verRemito(${r.id});return false">R ${nro(r.id)}</a>`).join('') || '<span class="muted">—</span>'}</td>
+      <td><span class="badge ${claseEstado(e)}">${e}</span>${o.motivo ? `<div class="muted" style="font-size:12px">Motivo: ${esc(o.motivo)}</div>` : ''}</td>
+      <td class="acciones"><button class="sm" onclick="verOP(${o.id})">Ver</button>${o.estado === 'Abierta' && pend > 0 ? ` <button class="sm ok" onclick="nuevoRemitoOP(${o.id})">Nuevo remito</button>` : ''}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="9" class="vacio">No hay Órdenes de Pedido para mostrar</td></tr>`;
+}
+$('#resumenOps').addEventListener('click', e => { const t = e.target.closest('[data-estado]'); if (!t) return; filtroOp = t.dataset.estado; renderOps(); });
+$('#buscarOp').addEventListener('input', renderOps);
+
+let opAbierta = null;
+window.verOP = id => {
+  const o = ordenesPedido.find(x => x.id === id); if (!o) return;
+  opAbierta = o;
+  const it = itemsDeOP(id), e = estadoOP(o);
+  $('#tituloOP').innerHTML = `Orden de Pedido ${nro(o.id)} · <span class="badge ${claseEstado(e)}">${e}</span>`;
+  $('#opCabecera').textContent = `${o.clientes?.nombre ?? ''}${o.presupuesto_id ? ' · del Presupuesto ' + nro(o.presupuesto_id) : ''} · ${fecha(o.fecha)} · precios del presupuesto${o.notas ? ' · ' + o.notas : ''}`;
+  $('#opMotivo').classList.toggle('hidden', !o.motivo);
+  $('#opMotivo').innerHTML = o.motivo ? `<b>${o.estado}</b> el ${fecha(o.cerrada_en)} por ${esc(o.cerrada_por || '')}. Motivo: ${esc(o.motivo)}` : '';
+  $('#tbOpItems').innerHTML = it.map(i => `<tr>
+    <td>${esc(i.descripcion || '')}</td><td>${i.cantidad}</td><td>${i.retirado}</td><td>${i.pendiente ? `<b>${i.pendiente}</b>` : '<span class="muted">0</span>'}</td>
+    <td class="num">${dinero(i.precio_unitario)}</td>
+    <td>${(i.remitos || []).map(r => `<span class="chip">R ${nro(r.remito_id)} · ${r.cantidad}${r.venta_id ? ' · fact.' : ''}</span>`).join('') || '<span class="muted">—</span>'}</td></tr>`).join('');
+  const sum = f => it.reduce((t, i) => t + f(i), 0);
+  $('#opTotal').textContent = dinero(o.total);
+  $('#opRetirado').textContent = dinero(sum(i => i.retirado * i.precio_unitario));
+  $('#opFacturado').textContent = dinero(sum(i => (i.remitos || []).filter(r => r.venta_id).reduce((t, r) => t + r.cantidad, 0) * i.precio_unitario));
+  $('#opPendiente').textContent = dinero(sum(i => i.pendiente * i.precio_unitario));
+  const abierta = o.estado === 'Abierta';
+  $('#btnCerrarOP').classList.toggle('hidden', !abierta);
+  $('#btnRemitoOP').classList.toggle('hidden', !(abierta && sum(i => i.pendiente) > 0));
+  if (!$('#dlgOP').open) $('#dlgOP').showModal();
+};
+$('#btnImprimirOP').addEventListener('click', () => imprimirOP(opAbierta.id));
+$('#btnRemitoOP').addEventListener('click', () => { const id = opAbierta.id; $('#dlgOP').close(); nuevoRemitoOP(id); });
+$('#btnCerrarOP').addEventListener('click', async () => {
+  const o = opAbierta;
+  const conRetiros = remitosDeOP(o.id).length > 0;
+  const motivo = prompt(conRetiros
+    ? `Cerrar la Orden de Pedido ${nro(o.id)}: lo pendiente se descarta y lo retirado sigue para facturar.\n\nEscribí el motivo:`
+    : `Anular la Orden de Pedido ${nro(o.id)} (no tiene retiros).\n\nEscribí el motivo:`);
+  if (motivo === null) return;
+  if (!motivo.trim()) return toast('Escribí el motivo.', true);
+  const { data: estado, error } = await sb.rpc('cerrar_orden_pedido', { p_id: o.id, p_motivo: motivo });
+  if (error) return toast(mensajeError(error, 'No se pudo cerrar'), true);
+  toast(`Orden de Pedido ${nro(o.id)} ${String(estado).toLowerCase()}`);
+  await cargarPresupuestos();
+  verOP(o.id);
+});
+
+// ---------- Remito desde la OP (retiro parcial o total) ----------
+let remOP = null, remOPFilas = [], remOPExtras = [];
+window.nuevoRemitoOP = id => {
+  const o = ordenesPedido.find(x => x.id === id); if (!o) return;
+  if (!puedeRemito(o.cliente_id)) return;
+  remOP = o;
+  remOPFilas = itemsDeOP(id).filter(i => i.pendiente > 0).map(i => ({ ...i, retira: i.pendiente }));
+  remOPExtras = [];
+  $('#frmRemitoOP').reset();
+  $('#tituloRemitoOP').textContent = `Nuevo remito · Orden de Pedido ${nro(o.id)}`;
+  $('#remOPCabecera').textContent = `${o.clientes?.nombre ?? ''} · cargá lo que retira hoy (como mucho, lo pendiente)`;
+  renderRemOP();
+  $('#dlgRemitoOP').showModal();
+};
+function renderRemOP() {
+  const stockDe = id => { const a = articulos.find(x => x.id === id); return a?.tipo === 'Producto' ? a.stock : null; };
+  $('#tbRemOP').innerHTML = remOPFilas.map((i, n) => {
+    const st = stockDe(i.articulo_id);
+    return `<tr><td>${esc(i.descripcion || '')}</td><td>${i.pendiente}</td>
+      <td><input type="number" min="0" max="${i.pendiente}" step="1" value="${i.retira}" oninput="cambiarRemOP(${n}, this.value)"></td>
+      <td>${st == null ? '—' : st < i.retira ? `<span class="badge rojo">${st}</span>` : st}</td>
+      <td class="num">${dinero(i.precio_unitario)}</td><td class="num" id="remOPSub${n}">${dinero(i.retira * i.precio_unitario)}</td><td></td></tr>`;
+  }).join('') + remOPExtras.map((x, n) => `<tr><td>${esc(x.descripcion)} <span class="muted">(no es de la OP)</span></td><td>—</td><td>${x.cantidad}</td>
+      <td>${stockDe(x.articulo_id) ?? '—'}</td><td class="num">${dinero(x.precio_unitario)}</td><td class="num">${dinero(x.cantidad * x.precio_unitario)}</td>
+      <td><button type="button" class="sm danger" onclick="quitarExtraRemOP(${n})">✕</button></td></tr>`).join('');
+  totalRemOP();
+}
+function totalRemOP() {
+  $('#remOPTotal').textContent = dinero(remOPFilas.reduce((t, i) => t + i.retira * i.precio_unitario, 0) + remOPExtras.reduce((t, x) => t + x.cantidad * x.precio_unitario, 0));
+}
+window.cambiarRemOP = (n, v) => {
+  const i = remOPFilas[n]; i.retira = Math.max(0, Math.min(i.pendiente, parseInt(v, 10) || 0));
+  $('#remOPSub' + n).textContent = dinero(i.retira * i.precio_unitario); totalRemOP();
+};
+window.quitarExtraRemOP = n => { remOPExtras.splice(n, 1); renderRemOP(); };
+$('#btnRemOPTodo').addEventListener('click', () => { remOPFilas.forEach(i => i.retira = i.pendiente); renderRemOP(); });
+$('#btnRemOPNada').addEventListener('click', () => { remOPFilas.forEach(i => i.retira = 0); renderRemOP(); });
+$('#remOPArticulo').addEventListener('input', () => {
+  const a = buscarArticulo($('#remOPArticulo').value); if (!a) return;
+  $('#remOPArticulo').value = etiquetaArticulo(a);
+  $('#remOPPrecio').value = precioLista(a, remOP?.lista_precios || 1) ?? '';
+});
+$('#btnRemOPAgregar').addEventListener('click', () => {
+  const a = buscarArticulo($('#remOPArticulo').value), cantidad = parseInt($('#remOPCantidad').value, 10);
+  if (!a) return toast('Elegí un artículo de la lista.', true);
+  if (!(cantidad > 0)) return toast('La cantidad tiene que ser 1 o más.', true);
+  if (a.tipo === 'Producto' && cantidad > a.stock) return toast(`No hay stock suficiente: quedan ${a.stock}.`, true);
+  const precio = $('#remOPPrecio').value === '' ? Number(precioLista(a, remOP.lista_precios || 1) || 0) : Number($('#remOPPrecio').value);
+  remOPExtras.push({ articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: a.descripcion });
+  $('#remOPArticulo').value = ''; $('#remOPCantidad').value = 1; $('#remOPPrecio').value = '';
+  renderRemOP();
+});
+$('#frmRemitoOP').addEventListener('submit', async e => {
+  e.preventDefault();
+  const items = [...remOPFilas.filter(i => i.retira > 0).map(i => ({ op_item_id: i.id, cantidad: i.retira })),
+                 ...remOPExtras.map(x => ({ articulo_id: x.articulo_id, cantidad: x.cantidad, precio_unitario: x.precio_unitario }))];
+  if (!items.length) return toast('Cargá al menos una cantidad a retirar.', true);
+  const f = $('#frmRemitoOP').elements;
+  const { data: id, error } = await sb.rpc('crear_remito', { p_cliente_id: remOP.cliente_id, p_lista: remOP.lista_precios, p_items: items,
+    p_entrega: f.entrega.value, p_notas: f.notas.value, p_presupuesto_id: null, p_op_id: remOP.id });
+  if (error) return toast(mensajeError(error, 'Error al generar el remito'), true);
+  $('#dlgRemitoOP').close();
+  toast(`Remito ${nro(id)} generado`);
+  await Promise.all([cargarPresupuestos(), cargarArticulos()]);
+  if (confirm(`Remito ${nro(id)} generado. ¿Imprimirlo para que lo firme quien recibe?`)) imprimirRemito(id);
+});
+
+window.imprimirOP = id => {
+  const o = ordenesPedido.find(x => x.id === id); if (!o) return;
+  const w = abrirImpresion(); if (!w) return;
+  const it = itemsDeOP(id);
+  escribirImpresion(w, `Orden de Pedido ${nro(id)}`, `ORDEN DE PEDIDO<br>N° ${nro(id)}<div style="font-size:13px;font-weight:normal">${fecha(o.fecha)}</div>`,
+    `${o.estado !== 'Abierta' ? `<div class="marca">ORDEN DE PEDIDO ${o.estado.toUpperCase()}</div>` : ''}
+    ${datosClienteImp(o.clientes)}${o.presupuesto_id ? filaImp('Presupuesto', 'N° ' + nro(o.presupuesto_id)) : ''}${filaImp('Notas', o.notas)}${filaImp('Motivo de cierre', o.motivo)}</table>
+    <h3>Detalle</h3>
+    <table class="items"><tr><th>Descripción</th><th class="r">Pedido</th><th class="r">Retirado</th><th class="r">Pendiente</th><th class="r">P. unitario</th><th class="r">Subtotal</th></tr>
+    ${it.map(i => `<tr><td>${esc(i.descripcion || '')}</td><td class="r">${i.cantidad}</td><td class="r">${i.retirado}</td><td class="r">${i.pendiente}</td><td class="r">${dinero(i.precio_unitario)}</td><td class="r">${dinero(i.cantidad * i.precio_unitario)}</td></tr>`).join('')}</table>
+    <table class="tot"><tr><td>Total</td><td>${dinero(o.total)}</td></tr></table>
+    <div class="legal">Precios finales con IVA incluido. La mercadería se entrega con remito y se factura según lo retirado.</div>
+    <div class="aviso">Documento no válido como factura.</div>`);
 };
 
 // ---------- Modo del negocio: Órdenes de servicio o Presupuestos ----------
@@ -3908,7 +4170,7 @@ function aplicarModoTrabajo() {
   if (!modo && activa === 'presupuestos') irA('ordenes');
   $('#tituloTraer').textContent = modo ? 'Remitos pendientes de facturar' : 'Órdenes y abonos pendientes';
   $('#ayudaTraer').textContent = modo
-    ? 'Se suman a esta venta para facturarlos. Cada remito se factura entero; su mercadería ya descontó stock y no se vuelve a descontar.'
+    ? 'Se suman a esta venta para facturarlos. Cada remito se factura entero; su mercadería ya descontó stock y no se vuelve a descontar. En la factura, cada artículo lleva su descripción y los remitos de donde sale, y al pie la OP.'
     : 'Se suman a esta venta para cobrarlos y facturarlos juntos. Los repuestos de las órdenes ya descontaron stock: no se vuelven a descontar.';
   if (typeof actualizarTraer === 'function') actualizarTraer();
 }
