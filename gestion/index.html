@@ -823,7 +823,7 @@
       <div class="full">
         <label>Artículos</label>
         <table class="mini">
-          <thead><tr><th>Artículo</th><th>Cant.</th><th class="num">P. unitario</th><th class="num">Subtotal</th><th></th></tr></thead>
+          <thead><tr><th>Artículo</th><th>Cant.</th><th class="num" id="ventaThPrecio">P. unitario</th><th class="num">Subtotal</th><th></th></tr></thead>
           <tbody id="tbVentaItems"></tbody>
         </table>
         <div class="fila-rep" id="ventaAgregar">
@@ -847,7 +847,8 @@
       <div class="full"><label>Notas</label><input name="notas"></div>
       <div class="full">
         <div class="totales">
-          <div><span>Subtotal</span><span id="vSubtotal">$ 0,00</span></div>
+          <div id="vDesglose" style="display:contents"></div>
+          <div><span id="vSubLabel">Subtotal</span><span id="vSubtotal">$ 0,00</span></div>
           <div><span id="vPercLabel">Percepción</span><span id="vPercepcion">$ 0,00</span></div>
           <div class="grande"><span>Total</span><span id="vTotal">$ 0,00</span></div>
           <div id="vPrevioBox" class="hidden"><span>Ya cobrado de órdenes / abonos</span><span id="vPrevio"></span></div>
@@ -1179,7 +1180,7 @@
       <div class="full">
         <label>Artículos</label>
         <table class="mini">
-          <thead><tr><th>Artículo / descripción</th><th style="width:90px">Cant.</th><th class="num" style="width:130px">P. unitario</th><th class="num">Subtotal</th><th></th></tr></thead>
+          <thead><tr><th>Artículo / descripción</th><th style="width:90px">Cant.</th><th class="num" style="width:130px" id="presThPrecio">P. unitario</th><th class="num">Subtotal</th><th></th></tr></thead>
           <tbody id="tbPresItems"></tbody>
         </table>
         <div class="fila-rep" id="presAgregar">
@@ -1196,6 +1197,7 @@
       <div class="full"><label>Notas (salen impresas)</label><input name="notas"></div>
       <div class="full">
         <div class="totales">
+          <div id="presDesglose" style="display:contents"></div>
           <div class="grande"><span>Total</span><span id="presTotal">$ 0,00</span></div>
           <div id="presCobradoBox" class="hidden"><span>Cobrado</span><span id="presCobrado"></span></div>
         </div>
@@ -1244,10 +1246,11 @@
     <div class="muted" id="opCabecera" style="margin-bottom:10px"></div>
     <div class="aviso fuerte hidden" id="opMotivo" style="margin-bottom:10px"></div>
     <table class="mini">
-      <thead><tr><th>Descripción</th><th>Pedido</th><th>Retirado</th><th>Pendiente</th><th class="num">P. unitario</th><th>Remitos</th></tr></thead>
+      <thead><tr><th>Descripción</th><th>Pedido</th><th>Retirado</th><th>Pendiente</th><th class="num" id="opThPrecio">P. unitario</th><th>Remitos</th></tr></thead>
       <tbody id="tbOpItems"></tbody>
     </table>
     <div class="totales">
+      <div id="opDesglose" style="display:contents"></div>
       <div><span>Total de la OP</span><span id="opTotal"></span></div>
       <div><span>Retirado (remitos valorizados)</span><span id="opRetirado"></span></div>
       <div><span>Facturado</span><span id="opFacturado"></span></div>
@@ -1456,6 +1459,32 @@ function aplicarNegocio() {
   aplicarModoTrabajo();
 }
 const esRI = () => negocio.condicion_iva === 'Responsable Inscripto';
+// ---------- IVA discriminado: negocio y cliente Responsables Inscriptos ----------
+const discriminaIva = clienteId => esRI() && clientes.find(c => c.id === Number(clienteId))?.condicion_iva === 'Responsable Inscripto';
+const pctDe = artId => Number(articulos.find(a => a.id === artId)?.iva_pct ?? 21);
+const netoDe = (final, artId) => redondear(Number(final) / (1 + pctDe(artId) / 100));
+const finalDe = (neto, artId) => redondear(Number(neto) * (1 + pctDe(artId) / 100));
+const precioVisible = i => i.precio_neto != null ? Number(i.precio_neto) : Number(i.precio_unitario);
+// Igual que en la base: renglones con precio final se suman tal cual; los de precio sin IVA
+// suman neto + IVA redondeado por alícuota (como una Factura A)
+function totalesLineas(items) {
+  let finales = 0; const netos = {};
+  for (const i of items) {
+    if (i.precio_neto != null && i.articulo_id) { const p = pctDe(i.articulo_id); netos[p] = (netos[p] || 0) + i.cantidad * Number(i.precio_neto); }
+    else finales += i.cantidad * Number(i.precio_unitario);
+  }
+  const alic = Object.keys(netos).map(Number).sort((a, b) => b - a).map(p => ({ pct: p, neto: redondear(netos[p]), iva: redondear(netos[p] * p / 100) }));
+  const neto = alic.reduce((s, a) => s + a.neto, 0), iva = alic.reduce((s, a) => s + a.iva, 0);
+  return { hayNeto: alic.length > 0, alic, neto: redondear(neto), iva: redondear(iva), finales: redondear(finales), total: redondear(finales + neto + iva) };
+}
+// filas "Subtotal sin IVA / IVA 21 % / IVA 10,5 %" (pantalla: divs; impresión: filas de tabla)
+function desgloseHtml(tl, imp = false) {
+  if (!tl.hayNeto) return '';
+  const fila = (a, b) => imp ? `<tr><td>${a}</td><td>${b}</td></tr>` : `<div><span>${a}</span><span>${b}</span></div>`;
+  return fila(tl.finales ? 'Subtotal sin IVA (renglones discriminados)' : 'Subtotal sin IVA', dinero(tl.neto))
+    + tl.alic.filter(a => a.pct > 0).map(a => fila(`IVA ${porcentaje(a.pct)}`, dinero(a.iva))).join('')
+    + (tl.finales ? fila('Otros renglones (precio final)', dinero(tl.finales)) : '');
+}
 const facturasPermitidas = () => esRI() ? ['Factura A', 'Factura B'] : ['Factura C'];
 function aplicarCondicionFiscal() {
   const ok = facturasPermitidas();
@@ -3335,7 +3364,7 @@ function renderItemsVenta() {
   const editable = !$('#frmVenta').elements.id.value;
   $('#tbVentaItems').innerHTML = itemsVenta.length ? itemsVenta.map((i, n) => `
     <tr>
-      <td>${esc(i.etiqueta)}${i.descripcion && i.articulo_id && editable ? `<br><small class="muted">${esc(articulos.find(a => a.id === i.articulo_id)?.descripcion)}</small>` : ''}${i.cobrado ? `<br><small class="muted">ya cobrado ${dinero(i.cobrado)}</small>` : ''}${i.detalle?.length ? `<ul class="det-remito">${i.detalle.map(d => `<li>${esc(d.descripcion || articulos.find(a => a.id === d.articulo_id)?.descripcion || '')} · ${d.cantidad} × ${dinero(d.precio_unitario)}</li>`).join('')}</ul>` : ''}</td><td>${i.cantidad}</td><td class="num">${dinero(i.precio_unitario)}</td><td class="num">${dinero(i.cantidad * i.precio_unitario)}</td>
+      <td>${esc(i.etiqueta)}${i.descripcion && i.articulo_id && editable ? `<br><small class="muted">${esc(articulos.find(a => a.id === i.articulo_id)?.descripcion)}</small>` : ''}${i.cobrado ? `<br><small class="muted">ya cobrado ${dinero(i.cobrado)}</small>` : ''}${i.detalle?.length ? `<ul class="det-remito">${i.detalle.map(d => `<li>${esc(d.descripcion || articulos.find(a => a.id === d.articulo_id)?.descripcion || '')} · ${d.cantidad} × ${dinero(d.precio_unitario)}</li>`).join('')}</ul>` : ''}</td><td>${i.cantidad}</td><td class="num">${dinero(precioVisible(i))}</td><td class="num">${dinero(i.cantidad * precioVisible(i))}</td>
       <td class="acciones">${editable ? `<button type="button" class="sm danger" onclick="quitarItemVenta(${n})">Quitar</button>` : ''}</td>
     </tr>`).join('') : `<tr><td colspan="5" class="vacio" style="padding:12px">Agregá artículos a la venta</td></tr>`;
   actualizarTotalesVenta();
@@ -3343,7 +3372,11 @@ function renderItemsVenta() {
 
 function actualizarTotalesVenta() {
   const f = $('#frmVenta');
-  const sub = itemsVenta.reduce((t, i) => t + i.cantidad * Number(i.precio_unitario), 0);
+  const tl = totalesLineas(lineasVenta()), sub = tl.total;
+  $('#ventaThPrecio').textContent = ventaNeto() ? 'P. unit. sin IVA' : 'P. unitario';
+  $('#ventaPrecio').placeholder = ventaNeto() ? 'Precio sin IVA' : 'Precio unit.';
+  $('#vDesglose').innerHTML = desgloseHtml(tl);
+  $('#vSubLabel').textContent = tl.hayNeto ? 'Subtotal con IVA' : 'Subtotal';
   const pct = Number(f.elements.percepcion_pct.value || 0);
   const perc = redondear(sub * pct / 100);
   $('#vSubtotal').textContent = dinero(sub);
@@ -3417,7 +3450,12 @@ $('#frmTraer').addEventListener('submit', async e => {
 
 function aplicarListaVenta() {
   if ($('#frmVenta').elements.id.value) return;
-  itemsVenta.forEach(i => { const a = articulos.find(x => x.id === i.articulo_id); if (a) i.precio_unitario = Number(precioLista(a, listaDeVenta())); });
+  const neto = ventaNeto();
+  itemsVenta.forEach(i => {
+    const a = articulos.find(x => x.id === i.articulo_id); if (!a || i.remito_id) return;
+    i.precio_unitario = Number(precioLista(a, listaDeVenta()));
+    if (neto) { i.precio_neto = netoDe(i.precio_unitario, a.id); i.precio_unitario = finalDe(i.precio_neto, a.id); } else delete i.precio_neto;
+  });
   renderItemsVenta();
 }
 $('#frmVenta [name=lista]').addEventListener('change', aplicarListaVenta);
@@ -3439,24 +3477,30 @@ $('#frmVenta [name=cliente_id]').addEventListener('change', e => {
   $('#ventaAyuda').textContent = c?.retencion ? `Este cliente es agente de retención (${porcentaje(c.retencion)}): tenelo en cuenta al cobrar.` : '';
 });
 
+// renglones para los totales: cada remito traído se cuenta con sus artículos (igual que en la factura)
+const lineasVenta = () => itemsVenta.flatMap(i => i.detalle?.length ? i.detalle : [i]);
+const ventaNeto = () => !$('#frmVenta').elements.id.value ? discriminaIva($('#frmVenta [name=cliente_id]').value) : itemsVenta.some(i => i.precio_neto != null);
 $('#ventaArticulo').addEventListener('input', () => {
   const a = buscarArticulo($('#ventaArticulo').value);
   if (!a) return;
   $('#ventaArticulo').value = etiquetaArticulo(a);
-  $('#ventaPrecio').value = precioLista(a, listaDeVenta()) ?? '';
+  const pl = precioLista(a, listaDeVenta());
+  $('#ventaPrecio').value = pl == null ? '' : ventaNeto() ? netoDe(pl, a.id) : pl;
   $('#ventaAyuda').textContent = a.tipo === 'Servicio' ? 'Servicio: podés escribir la descripción del trabajo y el precio.' : `Stock disponible: ${a.stock}`;
 });
 
 $('#btnVentaAgregar').addEventListener('click', () => {
   const a = buscarArticulo($('#ventaArticulo').value);
   const cantidad = parseInt($('#ventaCantidad').value, 10);
-  const precio = $('#ventaPrecio').value === '' ? Number(a ? precioLista(a, listaDeVenta()) : 0) : Number($('#ventaPrecio').value);
   if (!a) return toast('Elegí un artículo de la lista.', true);
+  const pl = Number(precioLista(a, listaDeVenta()) || 0), neto = ventaNeto();
+  const precio = $('#ventaPrecio').value === '' ? (neto ? netoDe(pl, a.id) : pl) : Number($('#ventaPrecio').value);
   if (!(cantidad > 0)) return toast('La cantidad tiene que ser 1 o más.', true);
   const yaEnVenta = itemsVenta.filter(i => i.articulo_id === a.id).reduce((t, i) => t + i.cantidad, 0);
   if (a.tipo !== 'Servicio' && cantidad + yaEnVenta > a.stock) return toast(`No hay stock suficiente: quedan ${a.stock}.`, true);
   const descripcion = $('#ventaDescripcion').value.trim();
-  itemsVenta.push({ articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: descripcion || null, etiqueta: descripcion || etiquetaArticulo(a) });
+  itemsVenta.push(neto ? { articulo_id: a.id, cantidad, precio_neto: precio, precio_unitario: finalDe(precio, a.id), descripcion: descripcion || null, etiqueta: descripcion || etiquetaArticulo(a) }
+                      : { articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: descripcion || null, etiqueta: descripcion || etiquetaArticulo(a) });
   $('#ventaArticulo').value = ''; $('#ventaCantidad').value = 1; $('#ventaPrecio').value = ''; $('#ventaDescripcion').value = ''; $('#ventaAyuda').textContent = '';
   renderItemsVenta();
   $('#ventaArticulo').focus();
@@ -3503,7 +3547,7 @@ $('#frmVenta').addEventListener('submit', async e => {
   const condicion = f.elements.condicion.value;
   if (condicion === 'Cuenta corriente' && !f.elements.cliente_id.value) return toast('Para vender a cuenta corriente elegí un cliente.', true);
   if (condicion === 'Cuenta corriente') {
-    const sub = itemsVenta.reduce((t, i) => t + i.cantidad * Number(i.precio_unitario), 0);
+    const sub = totalesLineas(lineasVenta()).total;
     const tot = sub + redondear(sub * Number(f.elements.percepcion_pct.value || 0) / 100);
     if (!controlarCredito(f.elements.cliente_id.value, tot)) return;   // la deuda nace con la factura (remitos incluidos)
   }
@@ -3512,6 +3556,7 @@ $('#frmVenta').addEventListener('submit', async e => {
   const { data: nuevaId, error } = await sb.rpc('registrar_venta', {
     p_cliente_id: f.elements.cliente_id.value ? Number(f.elements.cliente_id.value) : null,
     p_items: itemsVenta.map(i => i.orden_id ? { orden_id: i.orden_id } : i.cargo_id ? { cargo_id: i.cargo_id } : i.remito_id ? { remito_id: i.remito_id }
+      : i.precio_neto != null ? { articulo_id: i.articulo_id, cantidad: i.cantidad, precio_neto: i.precio_neto, descripcion: i.descripcion }
       : { articulo_id: i.articulo_id, cantidad: i.cantidad, precio_unitario: i.precio_unitario, descripcion: i.descripcion || null }),
     p_lista: listaDeVenta(),
     p_percepcion_pct: f.elements.percepcion_pct.value === '' ? null : Number(f.elements.percepcion_pct.value),
@@ -3592,6 +3637,7 @@ window.imprimirVenta = async id => {
   const w = abrirImpresion();
   if (!w) return;
   const { data: items } = await sb.from('venta_items').select('*, articulos(codigo, descripcion)').eq('venta_id', id).order('id');
+  if (esRI() && v.tipo_comprobante === 'Factura A') return imprimirFacturaA(w, v, items || []);
   const comp = saldoDoc[`Venta-${v.id}`]?.comprobante;
   const desg = esRI() ? await desgloseDocs([{ tipo: 'Venta', id }]) : null;
   const c = v.clientes || {};
@@ -3612,6 +3658,40 @@ window.imprimirVenta = async id => {
     <div class="aviso">Documento no válido como factura.</div>`);
 };
 
+// Factura A con el formato de ARCA. Mientras no esté la factura electrónica, es una vista previa:
+// el comprobante válido es el que se emite en ARCA (allí van el CAE y el código QR).
+async function imprimirFacturaA(w, v, items) {
+  const c = clientes.find(x => x.id === v.cliente_id) || v.clientes || {};
+  const comp = saldoDoc[`Venta-${v.id}`]?.comprobante || '';
+  const m = comp.match(/(\d{1,5})\D+(\d{1,8})\s*$/);
+  const nroComp = m ? `${m[1].padStart(5, '0')}-${m[2].padStart(8, '0')}` : `${String(negocio.punto_venta || 0).padStart(5, '0')}-________`;
+  const d = await desgloseDocs([{ tipo: 'Venta', id: v.id }]);
+  const filas = items.map(i => {
+    const pct = pctDe(i.articulo_id);
+    const neto = i.precio_neto != null ? Number(i.precio_neto) : netoDe(i.precio_unitario, i.articulo_id);
+    return `<tr><td>${esc(i.articulos?.codigo || '')}</td><td>${esc(i.descripcion || i.articulos?.descripcion || '')}</td><td class="r">${i.cantidad}</td><td>u.</td>
+      <td class="r">${dinero(neto)}</td><td class="r">${porcentaje(pct)}</td><td class="r">${dinero(redondear(i.cantidad * neto))}</td></tr>`;
+  }).join('');
+  const derecha = `<div style="display:flex;gap:14px;align-items:flex-start;justify-content:flex-end">
+      <div style="border:2px solid #000;width:56px;text-align:center;font-size:34px;line-height:46px">A<div style="font-size:10px;line-height:14px;border-top:1px solid #000">COD. 01</div></div>
+      <div style="text-align:left">FACTURA<div style="font-size:13px;font-weight:normal">Punto de venta y N°: <b>${nroComp}</b><br>Fecha de emisión: <b>${fecha(v.fecha)}</b></div></div></div>`;
+  escribirImpresion(w, `Factura A ${nroComp}`, derecha,
+    `${v.estado === 'Anulada' ? '<div class="marca">VENTA ANULADA</div>' : ''}
+    <table>${filaImp('Razón social', nombreFiscal(c))}${filaImp('CUIT', c.cuit)}${filaImp('Condición frente al IVA', c.condicion_iva)}${filaImp('Domicilio', c.direccion)}
+      ${filaImp('Condición de venta', v.condicion === 'Cuenta corriente' ? 'Cuenta corriente' : 'Contado')}${filaImp('Referencia', v.notas)}</table>
+    <table class="items" style="margin-top:12px"><tr><th>Código</th><th>Producto / Servicio</th><th class="r">Cant.</th><th>U. medida</th><th class="r">P. unit. (sin IVA)</th><th class="r">Alícuota IVA</th><th class="r">Subtotal</th></tr>${filas}</table>
+    <table class="tot" style="width:360px">
+      ${d.neto_21 || d.neto_105 ? `<tr><td>Importe neto gravado</td><td>${dinero(redondear(d.neto_21 + d.neto_105))}</td></tr>` : ''}
+      ${d.neto_21 ? `<tr><td>IVA 21 %</td><td>${dinero(d.iva_21)}</td></tr>` : ''}
+      ${d.neto_105 ? `<tr><td>IVA 10,5 %</td><td>${dinero(d.iva_105)}</td></tr>` : ''}
+      ${d.exento ? `<tr><td>Importe exento / no gravado</td><td>${dinero(d.exento)}</td></tr>` : ''}
+      <tr><td>Importe otros tributos${d.percepcion ? ' (percepciones)' : ''}</td><td>${dinero(d.percepcion)}</td></tr>
+      <tr><td>Importe total</td><td>${dinero(d.total)}</td></tr></table>
+    <table style="margin-top:18px"><tr><td style="width:120px;border:1px dashed #999;height:110px;text-align:center;vertical-align:middle;font-size:10px;color:#777">Código QR<br>(factura electrónica)</td>
+      <td style="padding-left:14px;vertical-align:middle"><b>CAE N°:</b> ____________________<br><b>Fecha de vto. de CAE:</b> ___/___/______<br><span style="font-size:11px">Comprobante autorizado</span></td></tr></table>
+    <div class="aviso">Vista previa con formato de Factura A. El comprobante válido es el emitido en ARCA (con CAE y código QR) hasta que se conecte la factura electrónica.</div>`);
+}
+
 // Lector de código de barras: Enter en el buscador agrega el artículo (no envía el formulario)
 [['#ventaArticulo', '#btnVentaAgregar'], ['#repArticulo', '#btnAgregarRep'], ['#compraArticulo', '#btnCompraAgregar']].forEach(([inp, btn]) => {
   $(inp).addEventListener('keydown', e => {
@@ -3628,6 +3708,7 @@ window.imprimirVenta = async id => {
 let presupuestos = [], remitos = [], ordenesPedido = [], opItems = [];
 let docAbierto = null;          // { clase: 'presupuesto' | 'remito', ...registro } o null si es nuevo
 let itemsDoc = [];              // renglones del presupuesto / remito que se está editando
+let docNeto = false;            // true: precios sin IVA (cliente Responsable Inscripto)
 const usaPresupuestos = () => !!negocio.usa_presupuestos;
 const nro = n => String(n).padStart(4, '0');
 const presVencido = p => p.estado === 'Pendiente' && p.valido_hasta && p.valido_hasta < hoyISO();
@@ -3750,11 +3831,26 @@ function abrirDoc(clase, d = null, items = []) {
   $('#presCobradoBox').classList.toggle('hidden', !s?.cobrado);
   $('#presCobrado').textContent = dinero(s?.cobrado);
   itemsDoc = items.map(i => ({ ...i, nombre: articulos.find(a => a.id === i.articulo_id)?.descripcion ?? '' }));
-  renderItemsDoc();
+  docNeto = itemsDoc.some(i => i.precio_neto != null);
+  if (editable) ajustarModoDoc(); else renderItemsDoc();
   $('#dlgPresupuesto').showModal();
 }
 
+// según el cliente: Responsable Inscripto = precios sin IVA; si cambia, se convierten los renglones
+function ajustarModoDoc() {
+  const n = discriminaIva($('#frmPresupuesto [name=cliente_id]').value);
+  if (n !== docNeto) {
+    itemsDoc.forEach(i => {
+      if (n) { i.precio_neto = netoDe(i.precio_unitario, i.articulo_id); i.precio_unitario = finalDe(i.precio_neto, i.articulo_id); }
+      else delete i.precio_neto;
+    });
+    docNeto = n;
+  }
+  renderItemsDoc();
+}
 function renderItemsDoc() {
+  $('#presThPrecio').textContent = docNeto ? 'P. unit. sin IVA' : 'P. unitario';
+  $('#presPrecio').placeholder = docNeto ? 'Precio sin IVA' : 'Precio unit.';
   const editable = docEditable(), conf = docAbierto?.clase === 'presupuesto' && (docAbierto?.remito_id || docAbierto?.op_id);
   $('#tbPresItems').innerHTML = itemsDoc.length ? itemsDoc.map((i, n) => {
     const a = articulos.find(x => x.id === i.articulo_id);
@@ -3763,21 +3859,25 @@ function renderItemsDoc() {
     return editable ? `<tr>
         <td><input class="desc" value="${esc(i.descripcion || i.nombre)}" oninput="cambiarItemDoc(${n}, 'descripcion', this.value)"><div class="muted">${esc(cod)}</div></td>
         <td><input type="number" min="1" step="1" value="${i.cantidad}" oninput="cambiarItemDoc(${n}, 'cantidad', this.value)"></td>
-        <td><input type="number" min="0" step="0.01" value="${i.precio_unitario}" oninput="cambiarItemDoc(${n}, 'precio_unitario', this.value)" style="text-align:right"></td>
-        <td class="num" id="subDoc${n}">${dinero(i.cantidad * i.precio_unitario)}</td>
+        <td><input type="number" min="0" step="0.01" value="${precioVisible(i)}" oninput="cambiarItemDoc(${n}, 'precio', this.value)" style="text-align:right"></td>
+        <td class="num" id="subDoc${n}">${dinero(i.cantidad * precioVisible(i))}</td>
         <td class="acciones"><button type="button" class="sm danger" onclick="quitarItemDoc(${n})">✕</button></td></tr>`
-      : `<tr${tachado}><td>${esc(i.descripcion || i.nombre)}<div class="muted">${esc(a?.codigo || '')}</div></td><td>${i.cantidad}</td><td class="num">${dinero(i.precio_unitario)}</td><td class="num">${dinero(i.cantidad * i.precio_unitario)}</td><td></td></tr>`;
+      : `<tr${tachado}><td>${esc(i.descripcion || i.nombre)}<div class="muted">${esc(a?.codigo || '')}</div></td><td>${i.cantidad}</td><td class="num">${dinero(precioVisible(i))}</td><td class="num">${dinero(i.cantidad * precioVisible(i))}</td><td></td></tr>`;
   }).join('') : `<tr><td colspan="5" class="vacio" style="padding:12px">Agregá artículos</td></tr>`;
   actualizarTotalDoc();
 }
 function actualizarTotalDoc() {
-  $('#presTotal').textContent = dinero(itemsDoc.reduce((t, i) => t + Number(i.cantidad) * Number(i.precio_unitario), 0));
+  const tl = totalesLineas(itemsDoc);
+  $('#presDesglose').innerHTML = desgloseHtml(tl);
+  $('#presTotal').textContent = dinero(tl.total);
 }
 window.cambiarItemDoc = (n, k, v) => {
   const i = itemsDoc[n];
   if (k === 'descripcion') i.descripcion = v;
-  else i[k] = k === 'cantidad' ? parseInt(v, 10) || 0 : Number(v) || 0;
-  if (k !== 'descripcion') $('#subDoc' + n).textContent = dinero(i.cantidad * i.precio_unitario);
+  else if (k === 'cantidad') i.cantidad = parseInt(v, 10) || 0;
+  else if (docNeto) { i.precio_neto = Number(v) || 0; i.precio_unitario = finalDe(i.precio_neto, i.articulo_id); }
+  else i.precio_unitario = Number(v) || 0;
+  if (k !== 'descripcion') $('#subDoc' + n).textContent = dinero(i.cantidad * precioVisible(i));
   actualizarTotalDoc();
 };
 window.quitarItemDoc = n => { itemsDoc.splice(n, 1); renderItemsDoc(); };
@@ -3786,7 +3886,8 @@ $('#presArticulo').addEventListener('input', () => {
   const a = buscarArticulo($('#presArticulo').value);
   if (!a) return;
   $('#presArticulo').value = etiquetaArticulo(a);
-  $('#presPrecio').value = precioLista(a, listaDeDoc()) ?? '';
+  const pl = precioLista(a, listaDeDoc());
+  $('#presPrecio').value = pl == null ? '' : docNeto ? netoDe(pl, a.id) : pl;
   $('#presAyuda').textContent = a.tipo === 'Servicio' ? 'Servicio: podés cambiar la descripción y el precio.' : `Stock disponible: ${a.stock}`;
 });
 $('#presArticulo').addEventListener('keydown', e => {
@@ -3801,12 +3902,14 @@ $('#btnPresAgregar').addEventListener('click', () => {
   const cantidad = parseInt($('#presCantidad').value, 10);
   if (!a) return toast('Elegí un artículo de la lista.', true);
   if (!(cantidad > 0)) return toast('La cantidad tiene que ser 1 o más.', true);
-  const precio = $('#presPrecio').value === '' ? Number(precioLista(a, listaDeDoc()) || 0) : Number($('#presPrecio').value);
+  const pl = Number(precioLista(a, listaDeDoc()) || 0);
+  const precio = $('#presPrecio').value === '' ? (docNeto ? netoDe(pl, a.id) : pl) : Number($('#presPrecio').value);
   if (docAbierto.clase === 'remito' && a.tipo !== 'Servicio') {
     const ya = itemsDoc.filter(i => i.articulo_id === a.id).reduce((t, i) => t + i.cantidad, 0);
     if (cantidad + ya > a.stock) return toast(`No hay stock suficiente: quedan ${a.stock}.`, true);
   }
-  itemsDoc.push({ articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: a.descripcion, nombre: a.descripcion });
+  itemsDoc.push(docNeto ? { articulo_id: a.id, cantidad, precio_neto: precio, precio_unitario: finalDe(precio, a.id), descripcion: a.descripcion, nombre: a.descripcion }
+                        : { articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: a.descripcion, nombre: a.descripcion });
   $('#presArticulo').value = ''; $('#presCantidad').value = 1; $('#presPrecio').value = '';
   $('#presAyuda').textContent = 'La descripción de cada renglón se puede cambiar: así sale en el presupuesto, el remito y la venta.';
   renderItemsDoc();
@@ -3814,7 +3917,11 @@ $('#btnPresAgregar').addEventListener('click', () => {
 });
 // Cambiar la lista de precios: se recalculan los precios de los renglones (solo mientras se edita)
 $('#frmPresupuesto [name=lista]').addEventListener('change', () => {
-  itemsDoc.forEach(i => { const a = articulos.find(x => x.id === i.articulo_id); if (a && precioLista(a, listaDeDoc()) != null) i.precio_unitario = Number(precioLista(a, listaDeDoc())); });
+  itemsDoc.forEach(i => {
+    const a = articulos.find(x => x.id === i.articulo_id); if (!a || precioLista(a, listaDeDoc()) == null) return;
+    i.precio_unitario = Number(precioLista(a, listaDeDoc()));
+    if (docNeto) { i.precio_neto = netoDe(i.precio_unitario, a.id); i.precio_unitario = finalDe(i.precio_neto, a.id); }
+  });
   renderItemsDoc();
 });
 $('#frmPresupuesto [name=cliente_id]').addEventListener('change', e => {
@@ -3823,9 +3930,11 @@ $('#frmPresupuesto [name=cliente_id]').addEventListener('change', e => {
     $('#frmPresupuesto [name=lista]').value = String(c.lista_precios || 1);
     $('#frmPresupuesto [name=lista]').dispatchEvent(new Event('change'));
   }
+  ajustarModoDoc();
 });
 
 const itemsParaGuardar = () => itemsDoc.map(i => ({ articulo_id: i.articulo_id, cantidad: i.cantidad, precio_unitario: i.precio_unitario,
+  precio_neto: docNeto ? i.precio_neto : null,
   descripcion: (i.descripcion || '').trim() && i.descripcion.trim() !== i.nombre ? i.descripcion.trim() : null }));
 
 $('#frmPresupuesto').addEventListener('submit', async e => {
@@ -3880,6 +3989,7 @@ window.copiarPresupuesto = async id => {
   }));
   const f = $('#frmPresupuesto').elements;
   f.cliente_id.value = p.cliente_id ?? ''; f.lista.value = String(p.lista_precios || 1); f.notas.value = p.notas ?? '';
+  ajustarModoDoc();
 };
 $('#btnNuevoPres').addEventListener('click', () => abrirDoc('presupuesto'));
 $('#btnNuevoRemito').addEventListener('click', () => abrirDoc('remito'));
@@ -3922,7 +4032,7 @@ window.confirmarPresupuesto = async id => {
     const a = articulos.find(x => x.id === i.articulo_id);
     const falta = a && a.tipo === 'Producto' && a.stock < i.cantidad;
     return `<tr><td><input type="checkbox" value="${i.id}" checked></td><td>${esc(i.descripcion || a?.descripcion || '')}</td><td>${i.cantidad}</td>
-      <td class="num">${dinero(i.precio_unitario)}</td><td class="num">${dinero(i.cantidad * i.precio_unitario)}</td>
+      <td class="num">${dinero(precioVisible(i))}</td><td class="num">${dinero(i.cantidad * precioVisible(i))}</td>
       <td>${a?.tipo === 'Producto' ? (falta ? `<span class="badge rojo">quedan ${a.stock}</span>` : a.stock) : '—'}</td></tr>`;
   }).join('');
   actualizarConfirmar();
@@ -3931,8 +4041,8 @@ window.confirmarPresupuesto = async id => {
 function actualizarConfirmar() {
   const marcados = new Set($$('#tbConfItems input:checked').map(c => Number(c.value)));
   $$('#tbConfItems tr').forEach(tr => tr.style.cssText = tr.querySelector('input').checked ? '' : 'text-decoration:line-through;color:var(--muted)');
-  const tot = itemsConfirmar.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0);
-  const sel = itemsConfirmar.filter(i => marcados.has(i.id)).reduce((t, i) => t + i.cantidad * i.precio_unitario, 0);
+  const tot = totalesLineas(itemsConfirmar).total;
+  const sel = totalesLineas(itemsConfirmar.filter(i => marcados.has(i.id))).total;
   $('#confPresupuestado').textContent = dinero(tot);
   $('#confAlRemito').textContent = dinero(sel);
   $('#confTodos').checked = marcados.size === itemsConfirmar.length;
@@ -3963,8 +4073,14 @@ function datosClienteImp(c) {
 const filasItemsImp = (items, conPrecios = true) => items.map(i => {
   const a = articulos.find(x => x.id === i.articulo_id);
   const desc = i.descripcion || a?.descripcion || '';
-  return `<tr><td>${esc(a?.codigo || '')}</td><td>${esc(desc)}</td><td class="r">${i.cantidad}</td>${conPrecios ? `<td class="r">${dinero(i.precio_unitario)}</td><td class="r">${dinero(i.cantidad * i.precio_unitario)}</td>` : ''}</tr>`;
+  return `<tr><td>${esc(a?.codigo || '')}</td><td>${esc(desc)}</td><td class="r">${i.cantidad}</td>${conPrecios ? `<td class="r">${dinero(precioVisible(i))}</td><td class="r">${dinero(i.cantidad * precioVisible(i))}</td>` : ''}</tr>`;
 }).join('');
+// detalle con precios y total; si los renglones son sin IVA, discrimina el IVA al pie
+function tablaItemsImp(items) {
+  const tl = totalesLineas(items);
+  return `<table class="items"><tr><th>Código</th><th>Descripción</th><th class="r">Cant.</th><th class="r">${tl.hayNeto ? 'P. unit. sin IVA' : 'P. unitario'}</th><th class="r">Subtotal</th></tr>${filasItemsImp(items)}</table>
+    <table class="tot" style="width:340px">${desgloseHtml(tl, true)}<tr><td>Total</td><td>${dinero(tl.total)}</td></tr></table>`;
+}
 window.imprimirPresupuesto = async id => {
   const p = presupuestos.find(x => x.id === id); if (!p) return;
   const w = abrirImpresion(); if (!w) return;
@@ -3973,9 +4089,9 @@ window.imprimirPresupuesto = async id => {
     `${p.estado === 'Anulado' ? '<div class="marca">PRESUPUESTO ANULADO</div>' : ''}
     ${datosClienteImp(p.clientes)}${filaImp('Válido hasta', fecha(p.valido_hasta))}${filaImp('Lista de precios', p.lista_precios === 2 ? 'Gremio' : 'Público')}${filaImp('Notas', p.notas)}</table>
     <h3>Detalle</h3>
-    <table class="items"><tr><th>Código</th><th>Descripción</th><th class="r">Cant.</th><th class="r">P. unitario</th><th class="r">Subtotal</th></tr>${filasItemsImp(items)}</table>
-    <table class="tot"><tr><td>Total</td><td>${dinero(p.total)}</td></tr></table>
-    <div class="legal">Precios finales con IVA incluido. Presupuesto válido hasta el ${fecha(p.valido_hasta)}, sujeto a disponibilidad de stock.</div>
+    ${tablaItemsImp(items)}
+    ${filaImp('Forma de pago', clientes.find(c => c.id === p.cliente_id)?.cta_cte_habilitada ? 'Cta. Cte.' : 'Contado') ? `<table>${filaImp('Forma de pago', clientes.find(c => c.id === p.cliente_id)?.cta_cte_habilitada ? 'Cta. Cte.' : 'Contado')}</table>` : ''}
+    <div class="legal">${items.some(i => i.precio_neto != null) ? 'Precios unitarios sin IVA; el IVA se discrimina al pie.' : 'Precios finales con IVA incluido.'} Presupuesto válido hasta el ${fecha(p.valido_hasta)}, sujeto a disponibilidad de stock.</div>
     <div class="aviso">Documento no válido como factura.</div>`);
 };
 window.imprimirRemito = async id => {
@@ -3986,8 +4102,7 @@ window.imprimirRemito = async id => {
     `${r.anulado ? '<div class="marca">REMITO ANULADO</div>' : ''}
     ${datosClienteImp(r.clientes)}${filaImp('Entregar en / retira', r.entrega)}${r.op_id ? filaImp('Orden de Pedido', 'N° ' + nro(r.op_id)) : r.presupuesto_id ? filaImp('Presupuesto', 'N° ' + nro(r.presupuesto_id)) : ''}${filaImp('Notas', r.notas)}</table>
     <h3>Mercadería entregada</h3>
-    <table class="items"><tr><th>Código</th><th>Descripción</th><th class="r">Cant.</th><th class="r">P. unitario</th><th class="r">Subtotal</th></tr>${filasItemsImp(items)}</table>
-    <table class="tot"><tr><td>Total</td><td>${dinero(r.total)}</td></tr></table>
+    <table class="items"><tr><th>Código</th><th>Descripción</th><th class="r">Cant.</th></tr>${filasItemsImp(items, false)}</table>
     <div class="firmas"><div>Firma y aclaración de quien recibe</div><div>DNI · Fecha</div></div>
     <div class="aviso">Remito interno. Documento no válido como factura.</div>`);
 };
@@ -4050,13 +4165,16 @@ window.verOP = id => {
   $('#opMotivo').innerHTML = o.motivo ? `<b>${o.estado}</b> el ${fecha(o.cerrada_en)} por ${esc(o.cerrada_por || '')}. Motivo: ${esc(o.motivo)}` : '';
   $('#tbOpItems').innerHTML = it.map(i => `<tr>
     <td>${esc(i.descripcion || '')}</td><td>${i.cantidad}</td><td>${i.retirado}</td><td>${i.pendiente ? `<b>${i.pendiente}</b>` : '<span class="muted">0</span>'}</td>
-    <td class="num">${dinero(i.precio_unitario)}</td>
+    <td class="num">${dinero(precioVisible(i))}</td>
     <td>${(i.remitos || []).map(r => `<span class="chip">R ${nro(r.remito_id)} · ${r.cantidad}${r.venta_id ? ' · fact.' : ''}</span>`).join('') || '<span class="muted">—</span>'}</td></tr>`).join('');
   const sum = f => it.reduce((t, i) => t + f(i), 0);
+  const valor = q => totalesLineas(it.map(i => ({ ...i, cantidad: q(i) }))).total;   // con IVA, como el total
+  $('#opThPrecio').textContent = it.some(i => i.precio_neto != null) ? 'P. unit. sin IVA' : 'P. unitario';
+  $('#opDesglose').innerHTML = desgloseHtml(totalesLineas(it));
   $('#opTotal').textContent = dinero(o.total);
-  $('#opRetirado').textContent = dinero(sum(i => i.retirado * i.precio_unitario));
-  $('#opFacturado').textContent = dinero(sum(i => (i.remitos || []).filter(r => r.venta_id).reduce((t, r) => t + r.cantidad, 0) * i.precio_unitario));
-  $('#opPendiente').textContent = dinero(sum(i => i.pendiente * i.precio_unitario));
+  $('#opRetirado').textContent = dinero(valor(i => i.retirado));
+  $('#opFacturado').textContent = dinero(valor(i => (i.remitos || []).filter(r => r.venta_id).reduce((t, r) => t + r.cantidad, 0)));
+  $('#opPendiente').textContent = dinero(valor(i => i.pendiente));
   const abierta = o.estado === 'Abierta';
   $('#btnCerrarOP').classList.toggle('hidden', !abierta);
   $('#btnRemitoOP').classList.toggle('hidden', !(abierta && sum(i => i.pendiente) > 0));
@@ -4088,6 +4206,7 @@ window.nuevoRemitoOP = id => {
   remOPFilas = itemsDeOP(id).filter(i => i.pendiente > 0).map(i => ({ ...i, retira: i.pendiente }));
   remOPExtras = [];
   $('#frmRemitoOP').reset();
+  $('#remOPPrecio').placeholder = discriminaIva(o.cliente_id) ? 'Precio sin IVA' : 'Precio unit.';
   $('#tituloRemitoOP').textContent = `Nuevo remito · Orden de Pedido ${nro(o.id)}`;
   $('#remOPCabecera').textContent = `${o.clientes?.nombre ?? ''} · cargá lo que retira hoy (como mucho, lo pendiente)`;
   renderRemOP();
@@ -4100,18 +4219,18 @@ function renderRemOP() {
     return `<tr><td>${esc(i.descripcion || '')}</td><td>${i.pendiente}</td>
       <td><input type="number" min="0" max="${i.pendiente}" step="1" value="${i.retira}" oninput="cambiarRemOP(${n}, this.value)"></td>
       <td>${st == null ? '—' : st < i.retira ? `<span class="badge rojo">${st}</span>` : st}</td>
-      <td class="num">${dinero(i.precio_unitario)}</td><td class="num" id="remOPSub${n}">${dinero(i.retira * i.precio_unitario)}</td><td></td></tr>`;
+      <td class="num">${dinero(precioVisible(i))}</td><td class="num" id="remOPSub${n}">${dinero(i.retira * precioVisible(i))}</td><td></td></tr>`;
   }).join('') + remOPExtras.map((x, n) => `<tr><td>${esc(x.descripcion)} <span class="muted">(no es de la OP)</span></td><td>—</td><td>${x.cantidad}</td>
-      <td>${stockDe(x.articulo_id) ?? '—'}</td><td class="num">${dinero(x.precio_unitario)}</td><td class="num">${dinero(x.cantidad * x.precio_unitario)}</td>
+      <td>${stockDe(x.articulo_id) ?? '—'}</td><td class="num">${dinero(precioVisible(x))}</td><td class="num">${dinero(x.cantidad * precioVisible(x))}</td>
       <td><button type="button" class="sm danger" onclick="quitarExtraRemOP(${n})">✕</button></td></tr>`).join('');
   totalRemOP();
 }
 function totalRemOP() {
-  $('#remOPTotal').textContent = dinero(remOPFilas.reduce((t, i) => t + i.retira * i.precio_unitario, 0) + remOPExtras.reduce((t, x) => t + x.cantidad * x.precio_unitario, 0));
+  $('#remOPTotal').textContent = dinero(totalesLineas([...remOPFilas.map(i => ({ ...i, cantidad: i.retira })), ...remOPExtras]).total);
 }
 window.cambiarRemOP = (n, v) => {
   const i = remOPFilas[n]; i.retira = Math.max(0, Math.min(i.pendiente, parseInt(v, 10) || 0));
-  $('#remOPSub' + n).textContent = dinero(i.retira * i.precio_unitario); totalRemOP();
+  $('#remOPSub' + n).textContent = dinero(i.retira * precioVisible(i)); totalRemOP();
 };
 window.quitarExtraRemOP = n => { remOPExtras.splice(n, 1); renderRemOP(); };
 $('#btnRemOPTodo').addEventListener('click', () => { remOPFilas.forEach(i => i.retira = i.pendiente); renderRemOP(); });
@@ -4119,22 +4238,25 @@ $('#btnRemOPNada').addEventListener('click', () => { remOPFilas.forEach(i => i.r
 $('#remOPArticulo').addEventListener('input', () => {
   const a = buscarArticulo($('#remOPArticulo').value); if (!a) return;
   $('#remOPArticulo').value = etiquetaArticulo(a);
-  $('#remOPPrecio').value = precioLista(a, remOP?.lista_precios || 1) ?? '';
+  const pl = precioLista(a, remOP?.lista_precios || 1);
+  $('#remOPPrecio').value = pl == null ? '' : discriminaIva(remOP?.cliente_id) ? netoDe(pl, a.id) : pl;
 });
 $('#btnRemOPAgregar').addEventListener('click', () => {
   const a = buscarArticulo($('#remOPArticulo').value), cantidad = parseInt($('#remOPCantidad').value, 10);
   if (!a) return toast('Elegí un artículo de la lista.', true);
   if (!(cantidad > 0)) return toast('La cantidad tiene que ser 1 o más.', true);
   if (a.tipo === 'Producto' && cantidad > a.stock) return toast(`No hay stock suficiente: quedan ${a.stock}.`, true);
-  const precio = $('#remOPPrecio').value === '' ? Number(precioLista(a, remOP.lista_precios || 1) || 0) : Number($('#remOPPrecio').value);
-  remOPExtras.push({ articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: a.descripcion });
+  const neto = discriminaIva(remOP.cliente_id), pl = Number(precioLista(a, remOP.lista_precios || 1) || 0);
+  const precio = $('#remOPPrecio').value === '' ? (neto ? netoDe(pl, a.id) : pl) : Number($('#remOPPrecio').value);
+  remOPExtras.push(neto ? { articulo_id: a.id, cantidad, precio_neto: precio, precio_unitario: finalDe(precio, a.id), descripcion: a.descripcion }
+                        : { articulo_id: a.id, cantidad, precio_unitario: precio, descripcion: a.descripcion });
   $('#remOPArticulo').value = ''; $('#remOPCantidad').value = 1; $('#remOPPrecio').value = '';
   renderRemOP();
 });
 $('#frmRemitoOP').addEventListener('submit', async e => {
   e.preventDefault();
   const items = [...remOPFilas.filter(i => i.retira > 0).map(i => ({ op_item_id: i.id, cantidad: i.retira })),
-                 ...remOPExtras.map(x => ({ articulo_id: x.articulo_id, cantidad: x.cantidad, precio_unitario: x.precio_unitario }))];
+                 ...remOPExtras.map(x => ({ articulo_id: x.articulo_id, cantidad: x.cantidad, precio_unitario: x.precio_unitario, precio_neto: x.precio_neto ?? null }))];
   if (!items.length) return toast('Cargá al menos una cantidad a retirar.', true);
   const f = $('#frmRemitoOP').elements;
   const { data: id, error } = await sb.rpc('crear_remito', { p_cliente_id: remOP.cliente_id, p_lista: remOP.lista_precios, p_items: items,
@@ -4154,10 +4276,10 @@ window.imprimirOP = id => {
     `${o.estado !== 'Abierta' ? `<div class="marca">ORDEN DE PEDIDO ${o.estado.toUpperCase()}</div>` : ''}
     ${datosClienteImp(o.clientes)}${o.presupuesto_id ? filaImp('Presupuesto', 'N° ' + nro(o.presupuesto_id)) : ''}${filaImp('Notas', o.notas)}${filaImp('Motivo de cierre', o.motivo)}</table>
     <h3>Detalle</h3>
-    <table class="items"><tr><th>Descripción</th><th class="r">Pedido</th><th class="r">Retirado</th><th class="r">Pendiente</th><th class="r">P. unitario</th><th class="r">Subtotal</th></tr>
-    ${it.map(i => `<tr><td>${esc(i.descripcion || '')}</td><td class="r">${i.cantidad}</td><td class="r">${i.retirado}</td><td class="r">${i.pendiente}</td><td class="r">${dinero(i.precio_unitario)}</td><td class="r">${dinero(i.cantidad * i.precio_unitario)}</td></tr>`).join('')}</table>
-    <table class="tot"><tr><td>Total</td><td>${dinero(o.total)}</td></tr></table>
-    <div class="legal">Precios finales con IVA incluido. La mercadería se entrega con remito y se factura según lo retirado.</div>
+    <table class="items"><tr><th>Descripción</th><th class="r">Pedido</th><th class="r">Retirado</th><th class="r">Pendiente</th><th class="r">${it.some(i => i.precio_neto != null) ? 'P. unit. sin IVA' : 'P. unitario'}</th><th class="r">Subtotal</th></tr>
+    ${it.map(i => `<tr><td>${esc(i.descripcion || '')}</td><td class="r">${i.cantidad}</td><td class="r">${i.retirado}</td><td class="r">${i.pendiente}</td><td class="r">${dinero(precioVisible(i))}</td><td class="r">${dinero(i.cantidad * precioVisible(i))}</td></tr>`).join('')}</table>
+    <table class="tot" style="width:340px">${desgloseHtml(totalesLineas(it), true)}<tr><td>Total</td><td>${dinero(o.total)}</td></tr></table>
+    <div class="legal">${it.some(i => i.precio_neto != null) ? 'Precios unitarios sin IVA; el IVA se discrimina al pie.' : 'Precios finales con IVA incluido.'} La mercadería se entrega con remito y se factura según lo retirado.</div>
     <div class="aviso">Documento no válido como factura.</div>`);
 };
 
