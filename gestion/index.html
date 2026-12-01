@@ -545,6 +545,8 @@
           <div></div>
           <div><label>Solapa de trabajo</label><select name="usa_presupuestos"><option value="0">Órdenes de servicio (servicio técnico)</option><option value="1">Presupuestos y remitos (comercio)</option></select></div>
           <div class="solo-presup-form"><label>Validez de los presupuestos (días)</label><input type="number" min="1" max="365" step="1" name="validez_presupuesto"></div>
+          <div class="solo-presup-form"><label>Punto de venta de los remitos</label><input type="number" min="1" max="99999" step="1" name="remito_punto_venta" placeholder="Ej. 3 (0003)"></div>
+          <div class="solo-presup-form"><label>Próximo N° de remito</label><input type="number" min="1" step="1" name="remito_proximo"><small class="muted">El sistema lo sugiere al generar cada remito y lo podés cambiar.</small></div>
           <div class="solo-mono"><label>Categoría de Monotributo</label><input name="categoria_monotributo" placeholder="Ej. D"></div>
           <div class="solo-mono"><label>Tope anual de facturación de la categoría ($)</label><input type="number" step="0.01" min="0" name="tope_anual" placeholder="Lo informa ARCA / tu contador"></div>
           <div><label>Domicilio</label><input name="domicilio"></div>
@@ -1193,6 +1195,7 @@
       </div>
       <div><label>Lista de precios</label><select name="lista"><option value="1">Lista 1 · Público</option><option value="2">Lista 2 · Gremio</option></select></div>
       <div id="presValidezBox"><label>Válido hasta</label><input type="date" name="valido_hasta"></div>
+      <div id="presNroBox" class="hidden"><label>N° de remito <span class="muted" id="presNroPv"></span></label><input type="number" min="1" step="1" name="nro_remito" title="El siguiente; cambialo si usás el número del talonario"></div>
       <div id="presEntregaBox" class="hidden"><label>Entregar en / retira</label><input name="entrega" placeholder="Dirección de entrega o quién retira"></div>
       <div class="full"><label>Notas (salen impresas)</label><input name="notas"></div>
       <div class="full">
@@ -1205,6 +1208,7 @@
     </div>
     <div class="botones">
       <button type="button" class="danger izq hidden" id="btnAnularPres">Anular</button>
+      <button type="button" class="hidden" id="btnCorregirNro">Corregir N°</button>
       <button type="button" class="hidden" id="btnImprimirPres">Imprimir / PDF</button>
       <button type="button" data-cerrar>Cerrar</button>
       <button type="button" class="ok hidden" id="btnConfirmarPres">Confirmar → Remito</button>
@@ -1285,8 +1289,9 @@
     </div>
     <div class="totales"><div class="grande"><span>Total del remito (valorizado)</span><span id="remOPTotal"></span></div></div>
     <div class="grid" style="margin-top:10px">
+      <div><label>N° de remito <span class="muted" id="remOPNroPv"></span></label><input type="number" min="1" step="1" name="nro_remito" title="El siguiente; cambialo si usás el número del talonario"></div>
       <div><label>Entregar en / retira</label><input name="entrega" placeholder="Dirección de entrega o quién retira"></div>
-      <div><label>Notas</label><input name="notas"></div>
+      <div class="full"><label>Notas</label><input name="notas"></div>
     </div>
     <div class="botones">
       <button type="button" data-cerrar>Cancelar</button>
@@ -3400,7 +3405,7 @@ function pendientesParaVenta(clienteId) {
     // remitos sin facturar del cliente (no están en la cuenta corriente: la deuda nace con la factura)
     return remitos.filter(r => r.cliente_id === clienteId && !r.anulado && !r.venta_id && !usados.has(`Remito-${r.id}`))
       .map(r => ({ tipo: 'Remito', id: r.id, fecha: r.fecha, total: Number(r.total), cobrado: 0,
-                   detalle: `Remito ${nro(r.id)}${r.op_id ? ' · OP ' + nro(r.op_id) : ' · directo'}${r.entrega ? ' · ' + r.entrega : ''}` }))
+                   detalle: `Remito ${nroRem(r)}${r.op_id ? ' · OP ' + nro(r.op_id) : ' · directo'}${r.entrega ? ' · ' + r.entrega : ''}` }))
       .sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
   }
   return Object.values(saldoDoc).filter(s => {
@@ -3711,6 +3716,15 @@ let itemsDoc = [];              // renglones del presupuesto / remito que se est
 let docNeto = false;            // true: precios sin IVA (cliente Responsable Inscripto)
 const usaPresupuestos = () => !!negocio.usa_presupuestos;
 const nro = n => String(n).padStart(4, '0');
+// N° de remito: oficial (0003-00000125) o, en los viejos, el interno (0001)
+const pvRemito = () => Number(negocio.remito_punto_venta || 3);
+const fmtRemito = (pv, num) => `${String(pv).padStart(4, '0')}-${String(num).padStart(8, '0')}`;
+const nroRem = r => r?.numero ? fmtRemito(r.punto_venta, r.numero) : nro(r?.id ?? 0);
+const nroRemId = id => nroRem(remitos.find(r => r.id === id) || { id });
+function sugerirNroRemito() {
+  const usados = remitos.filter(r => r.punto_venta === pvRemito() && r.numero).map(r => r.numero);
+  return Math.max(Number(negocio.remito_proximo || 1), usados.length ? Math.max(...usados) + 1 : 1);
+}
 const presVencido = p => p.estado === 'Pendiente' && p.valido_hasta && p.valido_hasta < hoyISO();
 const estadoPres = p => presVencido(p) ? 'Vencido' : p.estado;
 const estadoRemito = r => r.anulado ? 'Anulado' : r.venta_id ? 'Facturado' : 'Sin facturar';
@@ -3747,7 +3761,7 @@ function renderPresupuestos() {
       <td><b>${nro(p.id)}</b></td><td>${fecha(p.fecha)}</td><td>${esc(p.clientes?.nombre ?? 'Sin cliente')}</td>
       <td>${p.presupuesto_items?.[0]?.count ?? ''}</td><td>${fecha(p.valido_hasta)}</td><td class="num">${dinero(p.total)}</td>
       <td><span class="badge ${claseEstado(e)}">${e}</span></td>
-      <td>${p.op_id ? `<a href="#" onclick="verOP(${p.op_id});return false">OP ${nro(p.op_id)}</a>` : p.remito_id ? `<a href="#" onclick="verRemito(${p.remito_id});return false">R ${nro(p.remito_id)}</a>` : '<span class="muted">—</span>'}</td>
+      <td>${p.op_id ? `<a href="#" onclick="verOP(${p.op_id});return false">OP ${nro(p.op_id)}</a>` : p.remito_id ? `<a href="#" onclick="verRemito(${p.remito_id});return false">R ${nroRemId(p.remito_id)}</a>` : '<span class="muted">—</span>'}</td>
       <td class="acciones"><button class="sm" onclick="verPresupuesto(${p.id})">Ver</button> <button class="sm" onclick="imprimirPresupuesto(${p.id})">Imprimir</button>${p.estado === 'Pendiente' ? ` <button class="sm ok" onclick="confirmarPresupuesto(${p.id})">Aceptar</button>` : ''}${['Confirmado', 'Confirmado parcial', 'Anulado'].includes(p.estado) || presVencido(p) ? ` <button class="sm" onclick="copiarPresupuesto(${p.id})" title="Nuevo presupuesto con los mismos artículos">Copiar</button>` : ''}</td>
     </tr>`;
   }).join('') : `<tr><td colspan="9" class="vacio">No hay presupuestos para mostrar</td></tr>`;
@@ -3761,12 +3775,12 @@ function renderRemitos() {
     if (f === 'pend' && (r.anulado || r.venta_id)) return false;
     if (f === 'fact' && !r.venta_id) return false;
     if (f === 'anul' && !r.anulado) return false;
-    return !q || [nro(r.id), r.id, r.clientes?.nombre, r.clientes?.razon_social, r.entrega].some(x => String(x ?? '').toLowerCase().includes(q));
+    return !q || [nroRem(r), nro(r.id), r.numero, r.clientes?.nombre, r.clientes?.razon_social, r.entrega].some(x => String(x ?? '').toLowerCase().includes(q));
   });
   $('#tbRemitos').innerHTML = lista.length ? lista.map(r => {
     const e = estadoRemito(r);
     return `<tr class="${r.anulado ? 'anulado' : ''}">
-      <td><b>${nro(r.id)}</b></td><td>${fecha(r.fecha)}</td><td>${esc(r.clientes?.nombre ?? '')}</td><td>${esc(r.entrega ?? '')}</td>
+      <td><b>${nroRem(r)}</b></td><td>${fecha(r.fecha)}</td><td>${esc(r.clientes?.nombre ?? '')}</td><td>${esc(r.entrega ?? '')}</td>
       <td>${r.op_id ? `<a href="#" onclick="verOP(${r.op_id});return false">OP ${nro(r.op_id)}</a>` : r.presupuesto_id ? `<a href="#" onclick="verPresupuesto(${r.presupuesto_id});return false">P ${nro(r.presupuesto_id)}</a>` : '<span class="muted">Directo</span>'}</td>
       <td class="num">${dinero(r.total)}</td>
       <td><span class="badge ${e === 'Anulado' ? 'rojo' : e === 'Facturado' ? 'verde' : 'amarillo'}">${e === 'Facturado' ? 'En venta #' + r.venta_id : e}</span></td>
@@ -3804,10 +3818,14 @@ function abrirDoc(clase, d = null, items = []) {
   f.elements.valido_hasta.value = d?.valido_hasta ?? hasta.toISOString().slice(0, 10);
   $('#presValidezBox').classList.toggle('hidden', !esPres);
   $('#presEntregaBox').classList.toggle('hidden', esPres);
+  $('#presNroBox').classList.toggle('hidden', esPres || !!d);
+  $('#presNroPv').textContent = `(punto de venta ${String(pvRemito()).padStart(4, '0')})`;
+  if (!esPres && !d) f.elements.nro_remito.value = sugerirNroRemito();
+  $('#btnCorregirNro').classList.toggle('hidden', !(!esPres && d && !d.anulado && !d.venta_id && esAdmin()));
   ['cliente_id', 'lista', 'notas', 'valido_hasta', 'entrega'].forEach(k => f.elements[k].disabled = !editable);
   $('#presAgregar').classList.toggle('hidden', !editable);
   $('#presAyuda').classList.toggle('hidden', !editable);
-  const titulo = esPres ? (d ? `Presupuesto ${nro(d.id)}` : 'Nuevo presupuesto') : (d ? `Remito ${nro(d.id)}` : 'Nuevo remito directo');
+  const titulo = esPres ? (d ? `Presupuesto ${nro(d.id)}` : 'Nuevo presupuesto') : (d ? `Remito ${nroRem(d)}` : 'Nuevo remito directo');
   $('#tituloPresupuesto').textContent = titulo + (d ? ` · ${esPres ? estadoPres(d) : estadoRemito(d)}` : '');
   // aviso del estado
   let aviso = '';
@@ -3954,13 +3972,15 @@ $('#frmPresupuesto').addEventListener('submit', async e => {
   } else {
     if (!cliente) return toast('Elegí el cliente del remito.', true);
     if (!puedeRemito(cliente)) return;
+    const numero = parseInt(f.nro_remito.value, 10);
+    if (!(numero > 0)) return toast('Escribí el N° de remito.', true);
     const { data: id, error } = await sb.rpc('crear_remito', {
-      p_cliente_id: cliente, p_lista: listaDeDoc(), p_items: itemsParaGuardar(), p_entrega: f.entrega.value, p_notas: f.notas.value });
+      p_cliente_id: cliente, p_lista: listaDeDoc(), p_items: itemsParaGuardar(), p_entrega: f.entrega.value, p_notas: f.notas.value, p_numero: numero });
     if (error) return toast(mensajeError(error, 'Error al generar el remito'), true);
     $('#dlgPresupuesto').close();
-    toast(`Remito ${nro(id)} generado`);
-    await Promise.all([cargarPresupuestos(), refrescarMovimientos()]);
-    if (confirm(`Remito ${nro(id)} generado. ¿Imprimirlo para que lo firme quien recibe?`)) imprimirRemito(id);
+    await Promise.all([cargarPresupuestos(), refrescarMovimientos(), cargarNegocio()]);
+    toast(`Remito ${nroRemId(id)} generado`);
+    if (confirm(`Remito ${nroRemId(id)} generado. ¿Imprimirlo para que lo firme quien recibe?`)) imprimirRemito(id);
   }
 });
 
@@ -3991,6 +4011,18 @@ window.copiarPresupuesto = async id => {
   f.cliente_id.value = p.cliente_id ?? ''; f.lista.value = String(p.lista_precios || 1); f.notas.value = p.notas ?? '';
   ajustarModoDoc();
 };
+$('#btnCorregirNro').addEventListener('click', async () => {
+  const d = docAbierto;
+  const v = prompt(`N° correcto del remito ${nroRem(d)} (punto de venta ${String(d.punto_venta || pvRemito()).padStart(4, '0')}):`, d.numero || sugerirNroRemito());
+  if (v === null) return;
+  const numero = parseInt(v, 10);
+  if (!(numero > 0)) return toast('El número tiene que ser 1 o más.', true);
+  const { data, error } = await sb.rpc('corregir_numero_remito', { p_id: d.id, p_numero: numero });
+  if (error) return toast(mensajeError(error, 'No se pudo corregir'), true);
+  $('#dlgPresupuesto').close();
+  await Promise.all([cargarPresupuestos(), cargarNegocio()]);
+  toast(`Remito corregido: ${data}`);
+});
 $('#btnNuevoPres').addEventListener('click', () => abrirDoc('presupuesto'));
 $('#btnNuevoRemito').addEventListener('click', () => abrirDoc('remito'));
 $('#btnImprimirPres').addEventListener('click', () => docAbierto.clase === 'presupuesto' ? imprimirPresupuesto(docAbierto.id) : imprimirRemito(docAbierto.id));
@@ -4003,11 +4035,11 @@ $('#btnAnularPres').addEventListener('click', async () => {
     if (error) return toast(mensajeError(error, 'No se pudo anular'), true);
     toast(`Presupuesto ${nro(d.id)} anulado`);
   } else {
-    if (!confirm(`¿Anular el remito ${nro(d.id)}?\n\nLos artículos vuelven al stock.` +
+    if (!confirm(`¿Anular el remito ${nroRem(d)}?\n\nLos artículos vuelven al stock.` +
       (d.op_id ? `\nLo retirado vuelve a quedar pendiente en la Orden de Pedido ${nro(d.op_id)}.` : d.presupuesto_id ? `\nEl presupuesto ${nro(d.presupuesto_id)} vuelve a quedar pendiente.` : ''))) return;
     const { error } = await sb.rpc('anular_remito', { p_id: d.id });
     if (error) return toast(mensajeError(error, 'No se pudo anular'), true);
-    toast(`Remito ${nro(d.id)} anulado`);
+    toast(`Remito ${nroRem(d)} anulado`);
   }
   $('#dlgPresupuesto').close();
   await Promise.all([cargarPresupuestos(), refrescarMovimientos()]);
@@ -4098,7 +4130,7 @@ window.imprimirRemito = async id => {
   const r = remitos.find(x => x.id === id); if (!r) return;
   const w = abrirImpresion(); if (!w) return;
   const items = await itemsDe('remito', id) || [];
-  escribirImpresion(w, `Remito ${nro(id)}`, `REMITO<br>N° ${nro(id)}<div style="font-size:13px;font-weight:normal">${fecha(r.fecha)}</div>`,
+  escribirImpresion(w, `Remito ${nroRem(r)}`, `REMITO<br>N° ${nroRem(r)}<div style="font-size:13px;font-weight:normal">${fecha(r.fecha)}</div>`,
     `${r.anulado ? '<div class="marca">REMITO ANULADO</div>' : ''}
     ${datosClienteImp(r.clientes)}${filaImp('Entregar en / retira', r.entrega)}${r.op_id ? filaImp('Orden de Pedido', 'N° ' + nro(r.op_id)) : r.presupuesto_id ? filaImp('Presupuesto', 'N° ' + nro(r.presupuesto_id)) : ''}${filaImp('Notas', r.notas)}</table>
     <h3>Mercadería entregada</h3>
@@ -4145,7 +4177,7 @@ function renderOps() {
       <td><b>${nro(o.id)}</b></td><td>${fecha(o.fecha)}</td><td>${esc(o.clientes?.nombre ?? '')}</td>
       <td>${o.presupuesto_id ? `<a href="#" onclick="verPresupuesto(${o.presupuesto_id});return false">P ${nro(o.presupuesto_id)}</a>` : ''}</td>
       <td class="num">${dinero(o.total)}</td><td>${ped ? Math.round(ret / ped * 100) : 0} %</td>
-      <td>${remitosDeOP(o.id).map(r => `<a href="#" class="chip" onclick="verRemito(${r.id});return false">R ${nro(r.id)}</a>`).join('') || '<span class="muted">—</span>'}</td>
+      <td>${remitosDeOP(o.id).map(r => `<a href="#" class="chip" onclick="verRemito(${r.id});return false">R ${nroRem(r)}</a>`).join('') || '<span class="muted">—</span>'}</td>
       <td><span class="badge ${claseEstado(e)}">${e}</span>${o.motivo ? `<div class="muted" style="font-size:12px">Motivo: ${esc(o.motivo)}</div>` : ''}</td>
       <td class="acciones"><button class="sm" onclick="verOP(${o.id})">Ver</button>${o.estado === 'Abierta' && pend > 0 ? ` <button class="sm ok" onclick="nuevoRemitoOP(${o.id})">Nuevo remito</button>` : ''}</td>
     </tr>`;
@@ -4166,7 +4198,7 @@ window.verOP = id => {
   $('#tbOpItems').innerHTML = it.map(i => `<tr>
     <td>${esc(i.descripcion || '')}</td><td>${i.cantidad}</td><td>${i.retirado}</td><td>${i.pendiente ? `<b>${i.pendiente}</b>` : '<span class="muted">0</span>'}</td>
     <td class="num">${dinero(precioVisible(i))}</td>
-    <td>${(i.remitos || []).map(r => `<span class="chip">R ${nro(r.remito_id)} · ${r.cantidad}${r.venta_id ? ' · fact.' : ''}</span>`).join('') || '<span class="muted">—</span>'}</td></tr>`).join('');
+    <td>${(i.remitos || []).map(r => `<span class="chip">R ${nroRemId(r.remito_id)} · ${r.cantidad}${r.venta_id ? ' · fact.' : ''}</span>`).join('') || '<span class="muted">—</span>'}</td></tr>`).join('');
   const sum = f => it.reduce((t, i) => t + f(i), 0);
   const valor = q => totalesLineas(it.map(i => ({ ...i, cantidad: q(i) }))).total;   // con IVA, como el total
   $('#opThPrecio').textContent = it.some(i => i.precio_neto != null) ? 'P. unit. sin IVA' : 'P. unitario';
@@ -4207,6 +4239,8 @@ window.nuevoRemitoOP = id => {
   remOPExtras = [];
   $('#frmRemitoOP').reset();
   $('#remOPPrecio').placeholder = discriminaIva(o.cliente_id) ? 'Precio sin IVA' : 'Precio unit.';
+  $('#remOPNroPv').textContent = `(punto de venta ${String(pvRemito()).padStart(4, '0')})`;
+  $('#frmRemitoOP').elements.nro_remito.value = sugerirNroRemito();
   $('#tituloRemitoOP').textContent = `Nuevo remito · Orden de Pedido ${nro(o.id)}`;
   $('#remOPCabecera').textContent = `${o.clientes?.nombre ?? ''} · cargá lo que retira hoy (como mucho, lo pendiente)`;
   renderRemOP();
@@ -4259,13 +4293,15 @@ $('#frmRemitoOP').addEventListener('submit', async e => {
                  ...remOPExtras.map(x => ({ articulo_id: x.articulo_id, cantidad: x.cantidad, precio_unitario: x.precio_unitario, precio_neto: x.precio_neto ?? null }))];
   if (!items.length) return toast('Cargá al menos una cantidad a retirar.', true);
   const f = $('#frmRemitoOP').elements;
+  const numero = parseInt(f.nro_remito.value, 10);
+  if (!(numero > 0)) return toast('Escribí el N° de remito.', true);
   const { data: id, error } = await sb.rpc('crear_remito', { p_cliente_id: remOP.cliente_id, p_lista: remOP.lista_precios, p_items: items,
-    p_entrega: f.entrega.value, p_notas: f.notas.value, p_presupuesto_id: null, p_op_id: remOP.id });
+    p_entrega: f.entrega.value, p_notas: f.notas.value, p_presupuesto_id: null, p_op_id: remOP.id, p_numero: numero });
   if (error) return toast(mensajeError(error, 'Error al generar el remito'), true);
   $('#dlgRemitoOP').close();
-  toast(`Remito ${nro(id)} generado`);
-  await Promise.all([cargarPresupuestos(), cargarArticulos()]);
-  if (confirm(`Remito ${nro(id)} generado. ¿Imprimirlo para que lo firme quien recibe?`)) imprimirRemito(id);
+  await Promise.all([cargarPresupuestos(), cargarArticulos(), cargarNegocio()]);
+  toast(`Remito ${nroRemId(id)} generado`);
+  if (confirm(`Remito ${nroRemId(id)} generado. ¿Imprimirlo para que lo firme quien recibe?`)) imprimirRemito(id);
 });
 
 window.imprimirOP = id => {
@@ -5162,6 +5198,8 @@ async function abrirNegocio() {
   mostrarCamposMono();
   f.usa_presupuestos.value = negocio.usa_presupuestos ? '1' : '0';
   f.validez_presupuesto.value = negocio.validez_presupuesto ?? 7;
+  f.remito_punto_venta.value = negocio.remito_punto_venta ?? 3;
+  f.remito_proximo.value = negocio.remito_proximo ?? 1;
   mostrarValidez();
   if (!negocio.condicion_iva) f.condicion_iva.value = 'Monotributista';
   logoNuevo = undefined;
@@ -5217,6 +5255,8 @@ $('#frmNegocio').addEventListener('submit', async e => {
     categoria_monotributo: v('categoria_monotributo'), tope_anual: v('tope_anual') ? Number(v('tope_anual')) : null,
     usa_presupuestos: f.get('usa_presupuestos') === '1',
     validez_presupuesto: Math.min(365, Math.max(1, parseInt(f.get('validez_presupuesto'), 10) || 7)),
+    remito_punto_venta: Math.min(99999, Math.max(1, parseInt(f.get('remito_punto_venta'), 10) || 3)),
+    remito_proximo: Math.max(1, parseInt(f.get('remito_proximo'), 10) || 1),
   };
   if (logoNuevo !== undefined) datos.logo = logoNuevo;
   const { error } = await sb.from('negocio').update(datos).eq('id', 1);
