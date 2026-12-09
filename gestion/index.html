@@ -185,6 +185,23 @@
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #152033; color: #fff; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 99; max-width: 90vw; }
   #toast.show { opacity: 1; }
   #toast.error { background: var(--danger); }
+  /* act. 15: el cartel va en la capa superior (por encima de las ventanas abiertas) */
+  #toast[popover] { inset: auto; bottom: 20px; left: 50%; margin: 0; border: 0; overflow: visible; color: #fff; }
+  #toast.error { pointer-events: auto; padding-right: 40px; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
+  #toast .cerrar-toast { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); background: transparent; border: 0; color: #fff; font-size: 16px; cursor: pointer; padding: 2px 6px; }
+  #sinConexion { position: fixed; top: 0; left: 0; right: 0; z-index: 100; background: #b45309; color: #fff; text-align: center; padding: 6px; font-size: 14px; }
+  /* grilla de formas de pago */
+  .fp-fila { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 6px; background: #fafbfc; }
+  .fp-linea { display: grid; grid-template-columns: 190px 130px 1fr auto; gap: 6px; align-items: center; }
+  .fp-det { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; margin-top: 6px; }
+  .fp-det:empty { display: none; }
+  .fp-fija { font-size: 13px; color: var(--muted); padding: 0 4px; }
+  .fp-pie { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 14px; }
+  .fp-pie .falta { color: var(--danger); font-weight: bold; }
+  .fp-pie .sobra { color: #b45309; font-weight: bold; }
+  .fp-pie .justo { color: #15803d; font-weight: bold; }
+  @media (max-width: 640px) { .fp-linea { grid-template-columns: 1fr 1fr; } }
+  #tbConcDocs input.aplicar { width: 120px; text-align: right; }
 </style>
 </head>
 <body>
@@ -220,6 +237,7 @@
     <span id="aRendir" class="badge amarillo solo-tecnico" title="Efectivo cobrado que tenés que rendir"></span>
     <span id="rolUsuario" class="badge gris"></span>
     <span class="usuario" id="userEmail"></span>
+    <button id="btnMiClave" class="sm" title="Cambiar mi contraseña">Mi contraseña</button>
     <button id="btnSalir" class="sm">Salir</button>
   </header>
 
@@ -502,6 +520,7 @@
         <button type="button" data-rep="articulos">Artículos más vendidos</button>
         <button type="button" data-rep="libroventas" class="solo-admin">Libro IVA Ventas</button>
         <button type="button" data-rep="librocompras" class="solo-admin">Libro IVA Compras</button>
+        <button type="button" data-rep="retenciones" class="solo-admin">Retenciones sufridas</button>
         <button type="button" data-rep="facturacion12" class="solo-admin">Facturación 12 meses</button>
       </div>
       <div class="toolbar">
@@ -844,6 +863,7 @@
       <div><label>Percepción (%)</label><input name="percepcion_pct" type="number" step="0.01" min="0" max="100"></div>
       <div><label>Condición</label><select name="condicion"><option>Contado</option><option>Cuenta corriente</option></select></div>
       <div id="ventaMedioBox"><label>Medio de pago</label><div class="fila"><select name="medio"></select><select name="cuenta_id" title="Cuenta donde entra el dinero"></select></div></div>
+      <div class="full hidden" id="ventaPagosBox"><label>Formas de pago</label><div id="ventaPagos"></div></div>
       <div><label>¿Lleva factura?</label><select name="tipo_comprobante"></select></div>
       <div><label>N° de comprobante AFIP</label><input name="nro_factura" placeholder="Si ya la emitiste; si no, en Facturación"></div>
       <div class="full"><label>Notas</label><input name="notas"></div>
@@ -1012,29 +1032,37 @@
 <dialog id="dlgConciliar" class="ancho">
   <div class="cuerpo">
     <h2 id="tituloConciliar">Conciliar pagos</h2>
-    <div class="aviso" style="margin-bottom:12px">Elegí un <b>cobro sin asignar</b> y marcá <b>a qué corresponde</b>: la orden, o la factura (comprobante) de la venta.
-      Se aplica en el orden de la lista; si sobra, queda a cuenta. No cambia el importe, el medio ni la caja: solo a qué se aplicó.</div>
-    <div class="conciliar">
-      <div>
-        <h3>Cobros sin asignar</h3>
-        <div class="tabla-wrap"><table>
-          <thead><tr><th></th><th>Fecha</th><th>Medio</th><th class="num">Importe</th></tr></thead>
-          <tbody id="tbConcCobros"></tbody>
-        </table></div>
-      </div>
-      <div>
-        <h3>Pendiente de cobro</h3>
-        <div class="tabla-wrap"><table>
-          <thead><tr><th></th><th>Documento</th><th>Fecha</th><th class="num">Debe</th></tr></thead>
-          <tbody id="tbConcDocs"></tbody>
-        </table></div>
+    <div class="aviso" style="margin-bottom:12px"><b>1.</b> Tildá lo que paga (podés corregir cuánto se aplica a cada factura si el pago es parcial).
+      <b>2.</b> Cargá cómo lo paga: efectivo, transferencia, tarjeta, cheque, retenciones…
+      <b>3.</b> Tocá <b>Registrar y conciliar</b>.</div>
+    <h3 style="margin:0 0 6px">Pendiente de cobro</h3>
+    <div class="tabla-wrap" style="max-height:32vh;overflow:auto"><table>
+      <thead><tr><th><input type="checkbox" id="concTodos" title="Tildar todo"></th><th>Documento</th><th>Fecha</th><th class="num">Debe</th><th class="num">A aplicar</th></tr></thead>
+      <tbody id="tbConcDocs"></tbody>
+    </table></div>
+    <div class="ayuda" id="concMarcado"></div>
+    <h3 style="margin:12px 0 6px">Formas de pago</h3>
+    <div id="concPagos"></div>
+    <div class="grid" style="margin-top:8px">
+      <div class="full"><label>Detalle</label><input id="concDetalle" placeholder="Opcional (ej. Orden de pago X-0001-00020762)"></div>
+      <div class="full"><label class="check"><input type="checkbox" id="concImprimir"> Imprimir recibo para el cliente</label></div>
+    </div>
+    <div id="concViejos" class="hidden" style="margin-top:12px">
+      <h3 style="margin:0 0 6px">Cobros ya registrados sin asignar</h3>
+      <div class="ayuda" style="margin-bottom:6px">Para un cobro que ya estaba cargado: elegilo, tildá arriba a qué corresponde y tocá <b>Asignar</b>. No cambia el importe, el medio ni la caja.</div>
+      <div class="tabla-wrap" style="max-height:22vh;overflow:auto"><table>
+        <thead><tr><th></th><th>Fecha</th><th>Medio</th><th>Detalle</th><th class="num">Importe</th></tr></thead>
+        <tbody id="tbConcCobros"></tbody>
+      </table></div>
+      <div class="ayuda" id="concResumen" style="margin-top:6px"></div>
+      <div class="fila" style="margin-top:6px">
+        <button type="button" id="btnConcAsignar">Asignar el cobro elegido</button>
+        <button type="button" id="btnConcAuto">Conciliar automático</button>
       </div>
     </div>
-    <div class="ayuda" id="concResumen" style="margin-top:8px"></div>
     <div class="botones">
-      <button type="button" class="izq" id="btnConcAuto">Conciliar automático</button>
       <button type="button" data-cerrar>Cerrar</button>
-      <button type="button" class="primary" id="btnConcAsignar">Asignar</button>
+      <button type="button" class="ok" id="btnConcRegistrar">Registrar y conciliar</button>
     </div>
   </div>
 </dialog>
@@ -1168,8 +1196,27 @@
 <datalist id="dlArticulos"></datalist>
 <datalist id="dlArticulosTodos"></datalist>
 <datalist id="dlRubros"></datalist>
+<datalist id="dlBancos"></datalist>
 
-<div id="toast"></div>
+<div id="toast" popover="manual"></div>
+<div id="sinConexion" class="hidden">Sin conexión con el servidor, reintentando…</div>
+
+<!-- ============ DIÁLOGO CAMBIAR MI CONTRASEÑA ============ -->
+<dialog id="dlgMiClave">
+  <form id="frmMiClave">
+    <h2>Cambiar mi contraseña</h2>
+    <div class="grid">
+      <div class="full ayuda" id="miClaveEmail"></div>
+      <div><label>Contraseña nueva</label><input type="password" name="p1" required minlength="6" autocomplete="new-password"></div>
+      <div><label>Repetir contraseña</label><input type="password" name="p2" required minlength="6" autocomplete="new-password"></div>
+      <div class="full ayuda">Mínimo 6 caracteres. La próxima vez que entres usá la nueva.</div>
+    </div>
+    <div class="botones">
+      <button type="button" data-cerrar>Cancelar</button>
+      <button type="submit" class="primary">Guardar contraseña</button>
+    </div>
+  </form>
+</dialog>
 
 <!-- ============ DIÁLOGO PRESUPUESTO / REMITO (mismo editor) ============ -->
 <dialog id="dlgPresupuesto" class="ancho">
@@ -1319,6 +1366,12 @@ const nombreFiscal = c => c?.razon_social || c?.nombre || '';
 const ESTADOS = ['Ingresado','En diagnóstico','Esperando aprobación','En reparación','Listo para retirar','Entregado','Cancelado'];
 const COMPROBANTES = ['Factura A','Factura B','Factura C','Sin comprobante fiscal'];
 const MEDIOS = ['Efectivo','Transferencia','Tarjeta de débito','Tarjeta de crédito','QR'];
+// act. 15: formas de pago de un cobro (además de los medios de siempre)
+const MEDIOS_PAGO = [...MEDIOS, 'Cheque', 'eCheq', 'Retención'];
+const TARJETAS = ['Visa', 'Mastercard', 'American Express', 'Cabal', 'Naranja', 'Maestro', 'Otra'];
+const TIPOS_RETENCION = ['IVA', 'Ingresos Brutos', 'Ganancias', 'SUSS'];
+const BANCOS = ['BBVA', 'Santander', 'Galicia', 'Nación', 'Macro', 'Provincia de Buenos Aires', 'Credicoop', 'ICBC', 'HSBC', 'Patagonia', 'Supervielle', 'Comafi', 'Ciudad', 'Hipotecario', 'Masventas', 'Macro (Salta)'];
+const CUENTAS_VALORES = ['Valores', 'Retenciones'];   // cheques en cartera y retenciones: no son dinero disponible
 // Cuenta que se propone según el medio de pago (se puede cambiar en cada cobro o pago)
 const CUENTA_POR_MEDIO = { 'Transferencia': 'Banco', 'Tarjeta de débito': 'Banco', 'Tarjeta de crédito': 'Banco', 'QR': 'Mercado Pago' };
 
@@ -1328,7 +1381,37 @@ let pedirClave = ['invite', 'recovery'].includes(new URLSearchParams(location.ha
 let pedidosEnCurso = 0;
 const fetchOriginal = window.fetch.bind(window);
 window.fetch = async (...args) => { pedidosEnCurso++; try { return await fetchOriginal(...args); } finally { pedidosEnCurso--; } };
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// ---------- Conexión (act. 15): si la sesión venció, la renueva y reintenta una vez; si no hay red, avisa ----------
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+function mostrarSinConexion(si) { const b = document.getElementById('sinConexion'); if (b) b.classList.toggle('hidden', !si); }
+async function fetchConReintento(input, init = {}) {
+  const url = String(input?.url || input);
+  const metodo = String(init.method || input?.method || 'GET').toUpperCase();
+  let r;
+  try {
+    r = await window.fetch(input, init);
+  } catch (err) {
+    // sin red: solo se reintentan las consultas (un guardado podría haber llegado al servidor)
+    if (metodo !== 'GET' && metodo !== 'HEAD') { mostrarSinConexion(!navigator.onLine); throw err; }
+    mostrarSinConexion(true);
+    await esperar(2000);
+    r = await window.fetch(input, init);
+  }
+  mostrarSinConexion(false);
+  if (r.status === 401 && url.includes('/rest/v1/')) {
+    const txt = await r.clone().text().catch(() => '');
+    if (/jwt|expired|token/i.test(txt)) {
+      const { data } = await sb.auth.refreshSession();
+      if (data?.session?.access_token) {
+        const h = new Headers(init.headers || input?.headers || {});
+        h.set('Authorization', 'Bearer ' + data.session.access_token);
+        r = await window.fetch(input, { ...init, headers: h });   // el pedido rechazado por sesión vencida no se ejecutó: se puede repetir
+      }
+    }
+  }
+  return r;
+}
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: fetchConReintento } });
 
 let clientes = [], ordenes = [], articulos = [], proveedores = [], ventas = [], compras = [];
 let saldoCliente = {}, saldoProveedor = {}, saldoDoc = {};   // saldos de cuentas corrientes y de cada orden/venta
@@ -1376,12 +1459,39 @@ function formatearCuit(texto) {
   return `${d.slice(0, 2)}-${d.slice(2, 10)}-${d[10]}`;
 }
 
+// Ventanas abiertas, de abajo hacia arriba (para mostrar el cartel en la de arriba)
+const pilaDialogos = [];
+{
+  const showModalOriginal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    showModalOriginal.call(this);
+    const i = pilaDialogos.indexOf(this); if (i >= 0) pilaDialogos.splice(i, 1);
+    pilaDialogos.push(this);
+  };
+}
+// El cartel sale siempre adelante: dentro de la ventana abierta de más arriba y en la capa superior.
+// Los errores quedan hasta que se cierran; los avisos se van solos.
 function toast(msg, error = false) {
   const t = $('#toast');
+  const destino = pilaDialogos.filter(d => d.open).at(-1) || document.body;
+  if (t.parentElement !== destino) destino.append(t);
   t.textContent = msg;
+  if (error) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'cerrar-toast'; b.title = 'Cerrar'; b.textContent = '✕';
+    b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); cerrarToast(); });
+    t.append(b);
+  }
   t.className = 'show' + (error ? ' error' : '');
+  try { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch { /* navegador viejo: queda como antes */ }
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.className = '', error ? 6000 : 2500);
+  if (!error) t._timer = setTimeout(cerrarToast, 2500);
+}
+function cerrarToast() {
+  const t = $('#toast');
+  clearTimeout(t._timer);
+  t.className = '';
+  t._timer = setTimeout(() => { try { t.hidePopover(); } catch { /* nada */ } }, 300);
 }
 
 // Traduce los errores de la base a un mensaje entendible
@@ -1540,6 +1650,52 @@ $('#frmLogin').addEventListener('submit', async e => {
 
 $('#btnSalir').addEventListener('click', () => sb.auth.signOut());
 
+// ---------- Cambiar mi contraseña (act. 15) ----------
+$('#btnMiClave').addEventListener('click', () => {
+  $('#frmMiClave').reset();
+  $('#miClaveEmail').textContent = `Usuario: ${emailActual}`;
+  $('#dlgMiClave').showModal();
+});
+$('#frmMiClave').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target.elements;
+  if (f.p1.value !== f.p2.value) return toast('Las contraseñas no coinciden.', true);
+  if (f.p1.value.length < 6) return toast('La contraseña tiene que tener al menos 6 caracteres.', true);
+  const { error } = await sb.auth.updateUser({ password: f.p1.value });
+  if (error) {
+    const m = error.message || '';
+    return toast(/different from the old|same/i.test(m) ? 'La contraseña nueva tiene que ser distinta de la actual.'
+      : /weak|short|characters/i.test(m) ? 'La contraseña es muy débil: usá más caracteres, con letras y números.'
+      : 'No se pudo cambiar la contraseña: ' + m, true);
+  }
+  $('#dlgMiClave').close();
+  toast('Contraseña cambiada. La próxima vez entrá con la nueva.');
+});
+
+// ---------- Reconexión automática (act. 15) ----------
+// Al volver a la pestaña, al despertar la PC o al volver internet: renueva la sesión y, si pasó un rato, recarga los datos.
+let ocultoDesde = null, recargando = false;
+async function alVolver(msAusente) {
+  if (!emailActual || $('#app').classList.contains('hidden')) return;
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return;
+    if (session.expires_at && session.expires_at * 1000 - Date.now() < 5 * 60 * 1000) await sb.auth.refreshSession();
+  } catch { /* se reintenta en el próximo pedido */ }
+  // los datos se recargan si estuvo un rato afuera y no hay una ventana a medio cargar
+  if (msAusente > 60 * 1000 && !recargando && !document.querySelector('dialog[open]')) {
+    recargando = true;
+    try { await cargarTodo(); } finally { recargando = false; }
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { ocultoDesde = Date.now(); return; }
+  alVolver(ocultoDesde ? Date.now() - ocultoDesde : 0);
+  ocultoDesde = null;
+});
+window.addEventListener('offline', () => mostrarSinConexion(true));
+window.addEventListener('online', () => { mostrarSinConexion(false); alVolver(Infinity); });
+
 $('#frmClave').addEventListener('submit', async e => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -1589,6 +1745,8 @@ ESTADOS.forEach(e => {
 });
 ['#frmOrden [name=tipo_comprobante]', '#frmVenta [name=tipo_comprobante]'].forEach(s => $(s).innerHTML = opciones(COMPROBANTES, 'Factura C'));
 ['#frmVenta [name=medio]', '#frmCobro [name=medio]', '#frmPago [name=medio]', '#frmCompra [name=medio]'].forEach(s => $(s).innerHTML = opciones(MEDIOS, 'Efectivo'));
+$('#frmVenta [name=medio]').insertAdjacentHTML('beforeend', '<option value="__varios">Varias formas / cheque / retención…</option>');
+$('#dlBancos').innerHTML = BANCOS.map(b => `<option value="${b}">`).join('');
 $('#frmCobro [name=tipo_comprobante]').innerHTML = opciones(COMPROBANTES);
 
 // ---------- Cuentas de dinero ----------
@@ -1614,7 +1772,7 @@ const nombreCuenta = id => cuentas.find(c => c.id === id)?.nombre ?? '';
 // Llena el selector de cuenta según el medio: el efectivo va siempre a la Caja
 function llenarCuenta(sel, medio, elegida = null) {
   const lista = esTecnico() ? cuentas.filter(c => c.tipo === 'Técnico' && c.usuario_id === usuarioActual)
-    : medio === 'Efectivo' ? cuentas.filter(c => c.tipo === 'Efectivo') : cuentas.filter(c => !['Efectivo', 'Técnico'].includes(c.tipo));
+    : medio === 'Efectivo' ? cuentas.filter(c => c.tipo === 'Efectivo') : cuentas.filter(c => !['Efectivo', 'Técnico', ...CUENTAS_VALORES].includes(c.tipo));
   sel.innerHTML = lista.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
   const tipoSug = medio === 'QR' ? 'Billetera virtual' : 'Banco';
   const sugerida = lista.find(c => c.id === elegida) || lista.find(c => c.tipo === tipoSug) || lista[0];
@@ -1624,7 +1782,7 @@ function llenarCuenta(sel, medio, elegida = null) {
 // Conecta un selector de medio con su selector de cuenta
 function enlazarMedioCuenta(form) {
   const f = $(form).elements;
-  f.medio.addEventListener('change', () => llenarCuenta(f.cuenta_id, f.medio.value));
+  f.medio.addEventListener('change', () => { if (f.medio.value !== '__varios') llenarCuenta(f.cuenta_id, f.medio.value); });
 }
 ['#frmVenta', '#frmCobro', '#frmPago', '#frmCompra'].forEach(enlazarMedioCuenta);
 
@@ -2334,7 +2492,8 @@ $('#btnCuentaComprobante').addEventListener('click', () => abrirComprobante(cuen
 
 $('#btnCuentaPagar').addEventListener('click', () => {
   if (cuentaActual.tipo === 'cliente') {
-    abrirCobro({ cliente_id: cuentaActual.id, importe: cuentaActual.saldo > 0 ? redondear(cuentaActual.saldo) : '' });
+    if (esTecnico()) abrirCobro({ cliente_id: cuentaActual.id, importe: cuentaActual.saldo > 0 ? redondear(cuentaActual.saldo) : '' });
+    else abrirConciliar('Registrar cobro');
   } else {
     abrirPago({ proveedor_id: cuentaActual.id, importe: cuentaActual.saldo > 0 ? redondear(cuentaActual.saldo) : '' });
   }
@@ -2405,10 +2564,25 @@ window.imprimirRecibo = async (movId, w = null) => {
   if (!w) return;
   const { data: base, error } = await sb.from('movimientos').select('id, fecha, cliente_id').eq('id', movId).single();
   if (error || !base) { w.close(); return toast(mensajeError(error, 'No se encontró el cobro'), true); }
-  const { data: movs } = await sb.from('movimientos').select('id, importe, medio, cuenta_id, descripcion, usuario, orden_id, venta_id, cargo_id, comprobante_id')
+  const { data: movs } = await sb.from('movimientos').select('id, importe, medio, cuenta_id, descripcion, usuario, orden_id, venta_id, cargo_id, comprobante_id, pago_id')
     .eq('cliente_id', base.cliente_id).eq('fecha', base.fecha).eq('concepto', 'Cobro cliente').eq('anulado', false).order('id');
   const lista = movs?.length ? movs : [base];
   const etiquetas = await etiquetasRecibo(lista);
+  // act. 15: lo pagado se agrupa por documento y las formas de pago van con su detalle (cheques, retenciones, tarjetas)
+  const conceptos = [];
+  for (const m of lista) {
+    const e = etiquetas[m.id], x = conceptos.find(c => c.etiqueta === e);
+    if (x) x.importe += Number(m.importe); else conceptos.push({ etiqueta: e, importe: Number(m.importe) });
+  }
+  const pagoIds = [...new Set(lista.map(m => m.pago_id).filter(Boolean))];
+  const { data: fps } = pagoIds.length ? await sb.from('formas_pago').select('*').in('id', pagoIds).order('id') : { data: [] };
+  const detallePago = p => ['Cheque', 'eCheq'].includes(p.medio) ? [`N° ${p.numero}`, p.banco, `pago ${fecha(p.fecha_pago + 'T12:00:00')}`, p.librador].filter(Boolean).join(' · ')
+    : p.medio === 'Retención' ? `${p.retencion} · certificado ${p.certificado}`
+    : p.medio.startsWith('Tarjeta') ? [p.tarjeta, p.cuotas ? `${p.cuotas} cuota(s)` : '', p.cupon ? `cupón ${p.cupon}` : ''].filter(Boolean).join(' · ')
+    : p.medio === 'Efectivo' ? '' : nombreCuenta(p.cuenta_id);
+  const filasPago = (fps || []).map(p => ({ medio: p.medio, detalle: detallePago(p),
+    importe: lista.filter(m => m.pago_id === p.id).reduce((t, m) => t + Number(m.importe), 0) }));
+  lista.filter(m => !m.pago_id).forEach(m => filasPago.push({ medio: m.medio, detalle: m.medio !== 'Efectivo' ? nombreCuenta(m.cuenta_id) : '', importe: Number(m.importe) }));
   const c = clientes.find(x => x.id === base.cliente_id) || {};
   const total = redondear(lista.reduce((t, m) => t + Number(m.importe || 0), 0));
   const medios = [...new Set(lista.map(m => m.medio + (m.medio !== 'Efectivo' && nombreCuenta(m.cuenta_id) ? ` (${nombreCuenta(m.cuenta_id)})` : '')))].join(', ');
@@ -2424,9 +2598,11 @@ window.imprimirRecibo = async (movId, w = null) => {
      <p style="font-size:14px;margin:18px 0">Recibimos de <b>${esc(nombreFiscal(c))}</b> la suma de <b>pesos ${esc(numeroALetras(total))}</b>
        (${dinero(total)}), en concepto de:</p>
      <table class="items"><tr><th>Detalle</th><th class="r">Importe</th></tr>
-       ${lista.map(m => `<tr><td>${esc(etiquetas[m.id])}</td><td class="r">${dinero(m.importe)}</td></tr>`).join('')}</table>
+       ${conceptos.map(c => `<tr><td>${esc(c.etiqueta)}</td><td class="r">${dinero(c.importe)}</td></tr>`).join('')}</table>
      <table class="tot"><tr><td>Total recibido</td><td>${dinero(total)}</td></tr></table>
-     <table>${filaImp('Forma de pago', medios)}${filaSaldo}</table>
+     ${filasPago.length > 1 || pagoIds.length ? `<h4>Formas de pago</h4><table class="items"><tr><th>Forma</th><th>Detalle</th><th class="r">Importe</th></tr>
+       ${filasPago.map(p => `<tr><td>${esc(p.medio)}</td><td>${esc(p.detalle)}</td><td class="r">${dinero(p.importe)}</td></tr>`).join('')}</table>` : ''}
+     <table>${filasPago.length > 1 || pagoIds.length ? '' : filaImp('Forma de pago', medios)}${filaSaldo}</table>
      <div class="firmas"><div>Firma del cliente</div><div>${esc(nombreNegocio())}</div></div>
      <div class="aviso">Documento no válido como factura.</div>`);
 };
@@ -2453,6 +2629,130 @@ window.imprimirReciboPago = async (movId, w = null) => {
      <div class="aviso">Comprobante interno de pago. No es un recibo de sueldo oficial ni reemplaza la documentación laboral o fiscal.</div>`);
 };
 
+
+// ======================= FORMAS DE PAGO (act. 15) =======================
+// Grilla reutilizable: una fila por forma de pago (efectivo, transferencia, tarjeta, cheque, retención...).
+// Las tarjetas se toman como acreditadas en el banco; los cheques quedan en "Cheques en cartera" y las
+// retenciones en "Retenciones sufridas".
+class GrillaPagos {
+  constructor(box, { alCambiar = null } = {}) {
+    this.box = box; this.alCambiar = alCambiar; this.filas = []; this.objetivo = 0; this.cliente = null; this.tocado = false;
+    box.addEventListener('input', e => this.leer(e));
+    box.addEventListener('change', e => this.leer(e, true));
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button[data-acc]');
+      if (!b) return;
+      e.preventDefault();
+      if (b.dataset.acc === 'agregar') this.agregar();
+      if (b.dataset.acc === 'quitar') { this.filas.splice(Number(b.dataset.i), 1); this.tocado = true; this.render(); }
+      if (b.dataset.acc === 'resto') { const i = Number(b.dataset.i); this.filas[i].importe = redondear(Number(this.filas[i].importe || 0) + this.falta()); this.tocado = true; this.render(); }
+    });
+  }
+  reiniciar(objetivo = 0, cliente = null) { this.filas = []; this.objetivo = redondear(objetivo); this.cliente = cliente; this.tocado = false; this.render(); }
+  // mientras haya una sola fila que el usuario no corrigió, sigue al total a cobrar
+  fijarObjetivo(n) {
+    this.objetivo = redondear(n);
+    if (this.filas.length === 1 && !this.tocado) this.filas[0].importe = this.objetivo > 0 ? this.objetivo : '';
+    this.render();
+  }
+  total() { return redondear(this.filas.reduce((s, x) => s + Number(x.importe || 0), 0)); }
+  falta() { return redondear(this.objetivo - this.total()); }
+  cuentaSugerida(medio) {
+    const lista = cuentas.filter(c => !['Efectivo', 'Técnico', ...CUENTAS_VALORES].includes(c.tipo));
+    return (lista.find(c => c.tipo === (medio === 'QR' ? 'Billetera virtual' : 'Banco')) || lista[0])?.id ?? '';
+  }
+  agregar(medio = null) {
+    const usado = new Set(this.filas.map(x => x.medio));
+    medio = medio || 'Transferencia';
+    const falta = this.falta();
+    this.filas.push({ medio, importe: falta > 0 ? falta : '', cuenta_id: this.cuentaSugerida(medio) });
+    if (this.filas.length > 1) this.tocado = true;
+    this.render();
+    const ult = this.box.querySelectorAll('.fp-fila'); ult[ult.length - 1]?.querySelector('[data-k=importe]')?.focus();
+  }
+  leer(e, cambio = false) {
+    const el = e.target, k = el.dataset.k, fila = el.closest('.fp-fila');
+    if (!k || !fila) return;
+    const x = this.filas[Number(fila.dataset.i)];
+    x[k] = el.value;
+    if (k === 'importe') this.tocado = true;
+    if (k === 'medio' && cambio) { x.cuenta_id = this.cuentaSugerida(x.medio); this.render(); return; }
+    this.pie();
+  }
+  fijaDe(medio) {
+    return medio === 'Efectivo' ? 'Entra en la Caja' : ['Cheque', 'eCheq'].includes(medio) ? 'Queda en "Cheques en cartera"'
+      : medio === 'Retención' ? 'Va a "Retenciones sufridas"' : '';
+  }
+  campo(i, k, etiqueta, x, extra = '') { return `<div><label>${etiqueta}</label><input data-k="${k}" value="${esc(x[k] ?? '')}" ${extra}></div>`; }
+  detalle(x, i) {
+    const opc = (lista, v, vacio = '') => (vacio ? `<option value="">${vacio}</option>` : '') + lista.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('');
+    if (['Tarjeta de débito', 'Tarjeta de crédito'].includes(x.medio)) return `
+      <div><label>Tarjeta</label><select data-k="tarjeta">${opc(TARJETAS, x.tarjeta, 'Elegí…')}</select></div>
+      ${x.medio === 'Tarjeta de crédito' ? this.campo(i, 'cuotas', 'Cuotas', x, 'type="number" min="1" step="1" placeholder="1"') : ''}
+      ${this.campo(i, 'cupon', 'N° de cupón o lote', x, 'placeholder="Para el cruce con la liquidación"')}`;
+    if (['Cheque', 'eCheq'].includes(x.medio)) return `
+      ${this.campo(i, 'numero', `N° de ${x.medio === 'eCheq' ? 'eCheq' : 'cheque'} *`, x)}
+      ${this.campo(i, 'banco', 'Banco *', x, 'list="dlBancos"')}
+      ${this.campo(i, 'fecha_pago', 'Fecha de pago *', x, 'type="date"')}
+      ${this.campo(i, 'librador', 'Librador', x, `placeholder="${esc(this.cliente?.razon_social || this.cliente?.nombre || 'Si no, el cliente')}"`)}
+      ${this.campo(i, 'librador_cuit', 'CUIT librador', x, `placeholder="${esc(this.cliente?.cuit || '')}"`)}`;
+    if (x.medio === 'Retención') return `
+      <div><label>Tipo de retención *</label><select data-k="retencion">${opc(TIPOS_RETENCION, x.retencion, 'Elegí…')}</select></div>
+      ${this.campo(i, 'certificado', 'N° de certificado *', x)}`;
+    return '';
+  }
+  render() {
+    const cuentasDinero = cuentas.filter(c => !['Efectivo', 'Técnico', ...CUENTAS_VALORES].includes(c.tipo));
+    this.box.innerHTML = this.filas.map((x, i) => {
+      const fija = this.fijaDe(x.medio);
+      return `<div class="fp-fila" data-i="${i}">
+        <div class="fp-linea">
+          <select data-k="medio">${MEDIOS_PAGO.map(m => `<option${m === x.medio ? ' selected' : ''}>${m}</option>`).join('')}</select>
+          <input data-k="importe" type="number" step="0.01" min="0.01" placeholder="Importe" value="${x.importe === '' || x.importe == null ? '' : x.importe}">
+          ${fija ? `<span class="fp-fija">${fija}</span>`
+            : `<select data-k="cuenta_id" title="Cuenta donde entra">${cuentasDinero.map(c => `<option value="${c.id}"${String(c.id) === String(x.cuenta_id) ? ' selected' : ''}>Entra en ${esc(c.nombre)}</option>`).join('')}</select>`}
+          <span class="fila" style="gap:4px"><button type="button" class="sm" data-acc="resto" data-i="${i}" title="Sumarle lo que falta">= resto</button><button type="button" class="sm danger" data-acc="quitar" data-i="${i}" title="Quitar">✕</button></span>
+        </div>
+        <div class="fp-det">${this.detalle(x, i)}</div>
+      </div>`;
+    }).join('') + `<div class="fp-pie"><button type="button" class="sm" data-acc="agregar">+ Agregar forma de pago</button><span style="flex:1"></span><span class="fp-resumen"></span></div>`;
+    this.pie();
+  }
+  pie() {
+    const tot = this.total(), falta = this.falta();
+    const r = this.box.querySelector('.fp-resumen');
+    if (r) r.innerHTML = `Formas de pago: <b>${dinero(tot)}</b>` + (this.objetivo > 0 ? ` de ${dinero(this.objetivo)} · ` +
+      (Math.abs(falta) < 0.01 ? '<span class="justo">coincide</span>' : falta > 0 ? `<span class="falta">Falta ${dinero(falta)}</span>` : `<span class="sobra">Sobra ${dinero(-falta)}</span>`) : '');
+    this.alCambiar?.();
+  }
+  // controla lo que pide la base y arma los datos para registrar_recibo
+  datos() {
+    const out = [];
+    for (const x of this.filas) {
+      const imp = redondear(Number(x.importe || 0));
+      if (!(imp > 0)) throw new Error(`Falta el importe de ${x.medio}.`);
+      if (x.medio === 'Efectivo' && !turno) throw new Error('La caja está cerrada: para cobrar en efectivo abrí un turno en Caja.');
+      const p = { medio: x.medio, importe: imp };
+      if (!this.fijaDe(x.medio)) p.cuenta_id = Number(x.cuenta_id) || null;
+      if (['Tarjeta de débito', 'Tarjeta de crédito'].includes(x.medio)) Object.assign(p, { tarjeta: x.tarjeta || null, cuotas: x.medio === 'Tarjeta de crédito' && x.cuotas ? Number(x.cuotas) : null, cupon: (x.cupon || '').trim() || null });
+      if (['Cheque', 'eCheq'].includes(x.medio)) {
+        if (!String(x.numero || '').trim()) throw new Error(`Falta el N° del ${x.medio}.`);
+        if (!String(x.banco || '').trim()) throw new Error(`Falta el banco del ${x.medio} N° ${x.numero}.`);
+        if (!x.fecha_pago) throw new Error(`Falta la fecha de pago del ${x.medio} N° ${x.numero}.`);
+        Object.assign(p, { numero: x.numero.trim(), banco: x.banco.trim(), fecha_pago: x.fecha_pago, librador: (x.librador || '').trim() || null, librador_cuit: (x.librador_cuit || '').trim() || null });
+      }
+      if (x.medio === 'Retención') {
+        if (!x.retencion) throw new Error('Elegí el tipo de retención (IVA, Ingresos Brutos, Ganancias o SUSS).');
+        if (!String(x.certificado || '').trim()) throw new Error(`Falta el N° de certificado de la retención ${x.retencion}.`);
+        Object.assign(p, { retencion: x.retencion, certificado: x.certificado.trim() });
+      }
+      out.push(p);
+    }
+    if (!out.length) throw new Error('Cargá al menos una forma de pago.');
+    return out;
+  }
+}
+
 // ======================= CONCILIAR PAGOS =======================
 async function cobrosSinAsignar(clienteId) {
   const { data } = await sb.from('movimientos').select('id, fecha, medio, importe, descripcion')
@@ -2461,48 +2761,89 @@ async function cobrosSinAsignar(clienteId) {
   return data || [];
 }
 let concCobros = [], concDocs = [];
-window.abrirConciliar = async () => {
+let grillaConc = null;
+window.abrirConciliar = async (titulo = 'Conciliar pagos') => {
   const id = cuentaActual?.id;
   if (!id) return;
-  $('#tituloConciliar').textContent = `Conciliar pagos · ${clientes.find(c => c.id === id)?.nombre || ''}`;
+  const cli = clientes.find(c => c.id === id) || null;
+  $('#tituloConciliar').textContent = `${titulo} · ${cli?.nombre || ''}`;
   concCobros = await cobrosSinAsignar(id);
   concDocs = pendientesDeCliente(id, true);
-  $('#tbConcCobros').innerHTML = concCobros.length ? concCobros.map((m, i) => `
+  $('#tbConcCobros').innerHTML = concCobros.map((m, i) => `
     <tr data-i="${i}"><td><input type="radio" name="concCobro" value="${m.id}"${i === 0 ? ' checked' : ''}></td>
-      <td>${fecha(m.fecha)}</td><td>${esc(m.medio)}</td><td class="num"><b>${dinero(m.importe)}</b></td></tr>`).join('')
-    : '<tr><td colspan="4" class="vacio">No hay cobros sin asignar</td></tr>';
+      <td>${fecha(m.fecha)}</td><td>${esc(m.medio)}</td><td><small>${esc(m.descripcion || '')}</small></td><td class="num"><b>${dinero(m.importe)}</b></td></tr>`).join('');
+  $('#concViejos').classList.toggle('hidden', !concCobros.length);
   $('#tbConcDocs').innerHTML = concDocs.length ? concDocs.map(d => `
-    <tr><td><input type="checkbox" value="${d.clave}"></td>
+    <tr><td><input type="checkbox" class="doc" value="${d.clave}"></td>
       <td>${esc(d.detalle || d.tipo + ' #' + d.id)}${d.docs ? `<br><small class="muted">${esc(d.docs.join(', '))}</small>` : ''}</td>
-      <td>${fecha(d.fecha)}</td><td class="num">${dinero(d.saldo)}</td></tr>`).join('')
-    : '<tr><td colspan="4" class="vacio">No debe nada</td></tr>';
+      <td>${fecha(d.fecha)}</td><td class="num">${dinero(d.saldo)}</td>
+      <td class="num"><input type="number" class="aplicar" step="0.01" min="0.01" max="${d.saldo}" data-clave="${d.clave}" disabled></td></tr>`).join('')
+    : '<tr><td colspan="5" class="vacio">No debe nada (lo que cobres queda a cuenta)</td></tr>';
+  $('#concTodos').checked = false;
+  $('#concDetalle').value = '';
+  if (!grillaConc) grillaConc = new GrillaPagos($('#concPagos'), { alCambiar: () => resumenConc() });
+  grillaConc.reiniciar(0, cli);
   marcarConciliar();
   if (!$('#dlgConciliar').open) $('#dlgConciliar').showModal();
 };
+// lo tildado y cuánto se aplica a cada uno
+function docsConciliar() {
+  return $$('#tbConcDocs input.doc:checked').map(x => {
+    const d = concDocs.find(y => y.clave === x.value);
+    const imp = Number($(`#tbConcDocs input.aplicar[data-clave="${d.clave}"]`).value || 0);
+    return { ...d, aplicar: redondear(imp) };
+  });
+}
+function resumenConc() {
+  const marcados = docsConciliar();
+  const total = redondear(marcados.reduce((t, d) => t + d.aplicar, 0));
+  $('#concMarcado').innerHTML = marcados.length ? `Tildado: <b>${marcados.length}</b> · a aplicar <b>${dinero(total)}</b>` : 'No tildaste nada: lo que se cobre queda a cuenta del cliente.';
+  return total;
+}
 function marcarConciliar() {
+  // casilla tildada → se habilita "a aplicar" con lo que debe
+  $$('#tbConcDocs input.doc').forEach(x => {
+    const inp = $(`#tbConcDocs input.aplicar[data-clave="${x.value}"]`);
+    const d = concDocs.find(y => y.clave === x.value);
+    if (x.checked && inp.disabled) { inp.disabled = false; inp.value = d.saldo; }
+    if (!x.checked) { inp.disabled = true; inp.value = ''; }
+  });
+  const total = resumenConc();
+  if (grillaConc) {
+    if (total > 0 && !grillaConc.filas.length) grillaConc.agregar();
+    grillaConc.fijarObjetivo(total);
+  }
+  // cobros viejos sin asignar
   const elegido = Number($('#tbConcCobros input:checked')?.value);
   $$('#tbConcCobros tr').forEach(tr => tr.classList.toggle('elegido', !!tr.querySelector('input:checked')));
   const cobro = concCobros.find(m => m.id === elegido);
-  const marcados = $$('#tbConcDocs input:checked').map(x => concDocs.find(d => d.clave === x.value));
-  const total = redondear(marcados.reduce((t, d) => t + d.saldo, 0));
+  const marcados = docsConciliar();
   $('#btnConcAsignar').disabled = !cobro || !marcados.length;
   $('#btnConcAuto').disabled = !concCobros.length || !concDocs.some(d => !d.noEntregada);
-  $('#concResumen').innerHTML = !cobro ? '' : !marcados.length ? `Cobro elegido: <b>${dinero(cobro.importe)}</b>. Marcá a qué corresponde.`
-    : `Cobro <b>${dinero(cobro.importe)}</b> → marcado <b>${dinero(total)}</b>` +
+  $('#concResumen').innerHTML = !cobro ? '' : !marcados.length ? `Cobro elegido: <b>${dinero(cobro.importe)}</b>. Tildá arriba a qué corresponde.`
+    : `Cobro <b>${dinero(cobro.importe)}</b> → tildado <b>${dinero(total)}</b>` +
       (Number(cobro.importe) > total ? ` · quedan <b>${dinero(Number(cobro.importe) - total)}</b> a cuenta` : Number(cobro.importe) < total ? ` · el último queda con saldo pendiente` : ' · coincide justo');
 }
 $('#tbConcCobros').addEventListener('change', marcarConciliar);
-$('#tbConcDocs').addEventListener('change', marcarConciliar);
+$('#tbConcDocs').addEventListener('change', e => { if (e.target.classList.contains('doc')) marcarConciliar(); });
+$('#tbConcDocs').addEventListener('input', e => {
+  if (!e.target.classList.contains('aplicar')) return;
+  const d = concDocs.find(y => y.clave === e.target.dataset.clave);
+  if (Number(e.target.value) > d.saldo) e.target.value = d.saldo;
+  const total = resumenConc();
+  grillaConc?.fijarObjetivo(total);
+});
+$('#concTodos').addEventListener('change', e => { $$('#tbConcDocs input.doc').forEach(x => x.checked = e.target.checked); marcarConciliar(); });
 $('#btnConciliar').addEventListener('click', () => abrirConciliar());
 async function despuesDeConciliar(mensaje) {
   toast(mensaje);
   await Promise.all([cargarSaldos(), refrescarMovimientos(), cargarOrdenes()]);
   if (cuentaActual?.tipo === 'cliente') await verCuentaCliente(cuentaActual.id);
-  await abrirConciliar();
+  await abrirConciliar($('#tituloConciliar').textContent.split(' · ')[0]);
 }
 $('#btnConcAsignar').addEventListener('click', async () => {
   const movId = Number($('#tbConcCobros input:checked')?.value);
-  const docs = $$('#tbConcDocs input:checked').map(x => concDocs.find(d => d.clave === x.value)).map(d => ({ tipo: d.tipo, id: d.id }));
+  const docs = docsConciliar().map(d => ({ tipo: d.tipo, id: d.id }));
   if (!movId || !docs.length) return;
   const { data, error } = await sb.rpc('conciliar_cobro', { p_mov_id: movId, p_docs: docs });
   if (error) return toast(mensajeError(error, 'No se pudo conciliar'), true);
@@ -2513,6 +2854,32 @@ $('#btnConcAuto').addEventListener('click', async () => {
   const { data, error } = await sb.rpc('conciliar_automatico', { p_cliente_id: cuentaActual.id });
   if (error) return toast(mensajeError(error, 'No se pudo conciliar'), true);
   despuesDeConciliar(data.cobros ? `${data.cobros} cobro(s) conciliado(s) por ${dinero(data.aplicado)}` : 'No había nada para conciliar');
+});
+// Registrar el pago con todas sus formas y aplicarlo a lo tildado
+$('#btnConcRegistrar').addEventListener('click', async () => {
+  const btn = $('#btnConcRegistrar');
+  if (btn.disabled) return;
+  let pagos;
+  try { pagos = grillaConc.datos(); } catch (err) { return toast(err.message, true); }
+  const docs = docsConciliar();
+  if (docs.some(d => !(d.aplicar > 0))) return toast('Hay una factura tildada sin importe a aplicar: completalo o destildala.', true);
+  const aplicar = redondear(docs.reduce((t, d) => t + d.aplicar, 0)), total = grillaConc.total();
+  if (!docs.length && !confirm(`No tildaste ninguna factura: los ${dinero(total)} quedan a cuenta del cliente (después se pueden asignar).\n\n¿Seguir?`)) return;
+  if (docs.length && total > aplicar + 0.009 && !confirm(`Las formas de pago suman ${dinero(total)} y lo tildado ${dinero(aplicar)}.\nSobran ${dinero(total - aplicar)}: quedan a cuenta del cliente.\n\n¿Seguir?`)) return;
+  if (docs.length && total < aplicar - 0.009 && !confirm(`Las formas de pago suman ${dinero(total)} y lo tildado ${dinero(aplicar)}.\nFaltan ${dinero(aplicar - total)}: lo último tildado queda con saldo pendiente.\n\n¿Seguir?`)) return;
+  // la ventana del recibo se abre ya (si se abre después de esperar al servidor, el navegador la bloquea)
+  const w = $('#concImprimir').checked ? abrirImpresion() : null;
+  btn.disabled = true;
+  try {
+    const { data, error } = await sb.rpc('registrar_recibo', {
+      p_cliente_id: cuentaActual.id, p_pagos: pagos,
+      p_docs: docs.map(d => ({ tipo: d.tipo, id: d.id, importe: d.aplicar })),
+      p_descripcion: $('#concDetalle').value.trim() || null,
+    });
+    if (error) { if (w) w.close(); return toast(mensajeError(error, 'No se pudo registrar el cobro'), true); }
+    if (w && data?.recibo) imprimirRecibo(data.recibo, w); else if (w) w.close();
+    await despuesDeConciliar(`Cobro de ${dinero(data.total)} registrado` + (Number(data.a_cuenta) > 0.009 ? ` · ${dinero(data.a_cuenta)} a cuenta` : ' y conciliado'));
+  } finally { btn.disabled = false; }
 });
 
 // ======================= COBROS =======================
@@ -3337,10 +3704,33 @@ function abrirVenta(v = null) {
     llenarCuenta(f.elements.cuenta_id, f.elements.medio.value);
   }
   $('#ventaMedioBox').classList.toggle('hidden', !!v || f.elements.condicion.value !== 'Contado');
+  if (!grillaVenta) grillaVenta = new GrillaPagos($('#ventaPagos'));
+  grillaVenta.reiniciar(0, null);
+  mostrarPagosVenta();
   renderItemsVenta();
   actualizarCobroVenta();
   $('#dlgVenta').showModal();
 }
+
+// Venta de contado con varias formas de pago (act. 15)
+let grillaVenta = null;
+const ventaConVarios = () => { const f = $('#frmVenta').elements; return !f.id.value && f.condicion.value === 'Contado' && f.medio.value === '__varios'; };
+function totalACobrarVenta() {
+  const f = $('#frmVenta').elements;
+  const sub = totalesLineas(lineasVenta()).total;
+  const tot = sub + redondear(sub * Number(f.percepcion_pct.value || 0) / 100);
+  return redondear(tot - itemsVenta.reduce((t, i) => t + Number(i.cobrado || 0), 0));
+}
+function mostrarPagosVenta() {
+  const varios = ventaConVarios();
+  $('#ventaPagosBox').classList.toggle('hidden', !varios);
+  $('#frmVenta [name=cuenta_id]').classList.toggle('hidden', varios);
+  if (!grillaVenta) return;
+  grillaVenta.cliente = clientes.find(c => String(c.id) === $('#frmVenta [name=cliente_id]').value) || null;
+  if (varios && !grillaVenta.filas.length) { grillaVenta.objetivo = totalACobrarVenta(); grillaVenta.agregar(); }
+  else if (varios) grillaVenta.fijarObjetivo(totalACobrarVenta());
+}
+$('#frmVenta [name=medio]').addEventListener('change', mostrarPagosVenta);
 
 function actualizarCobroVenta() {
   const v = ventaAbierta;
@@ -3394,9 +3784,10 @@ function actualizarTotalesVenta() {
   $('#vACobrarBox').classList.toggle('hidden', !previo || !!f.elements.id.value);
   $('#vPrevio').textContent = '− ' + dinero(previo);
   $('#vACobrar').textContent = dinero(sub + perc - previo);
+  if (grillaVenta && ventaConVarios()) grillaVenta.fijarObjetivo(sub + perc - previo);
 }
 $('#frmVenta [name=percepcion_pct]').addEventListener('input', actualizarTotalesVenta);
-$('#frmVenta [name=condicion]').addEventListener('change', e => $('#ventaMedioBox').classList.toggle('hidden', e.target.value !== 'Contado'));
+$('#frmVenta [name=condicion]').addEventListener('change', e => { $('#ventaMedioBox').classList.toggle('hidden', e.target.value !== 'Contado'); mostrarPagosVenta(); });
 
 // ---------- Traer órdenes y abonos pendientes del cliente ----------
 function pendientesParaVenta(clienteId) {
@@ -3472,6 +3863,7 @@ $('#frmVenta [name=cliente_id]').addEventListener('change', e => {
   f.tipo_comprobante.value = tipoSugerido(c);
   f.lista.value = String(c?.lista_precios ?? 1);
   if (!c) { f.condicion.value = 'Contado'; $('#ventaMedioBox').classList.remove('hidden'); }
+  mostrarPagosVenta();
   // las órdenes / abonos traídos son del cliente anterior
   if (itemsVenta.some(i => i.orden_id || i.cargo_id || i.remito_id)) {
     itemsVenta = itemsVenta.filter(i => i.articulo_id && !i.remito_id);
@@ -3549,14 +3941,28 @@ $('#frmVenta').addEventListener('submit', async e => {
     return cargarVentas();
   }
   if (!itemsVenta.length) return toast('Agregá al menos un artículo.', true);
-  const condicion = f.elements.condicion.value;
+  let condicion = f.elements.condicion.value;
+  // varias formas de pago: si falta, puede quedar en cuenta corriente (cliente habilitado)
+  let pagos = null;
+  if (ventaConVarios()) {
+    try { pagos = grillaVenta.datos(); } catch (err) { return toast(err.message, true); }
+    const aCobrar = totalACobrarVenta(), pagado = grillaVenta.total();
+    if (pagado > aCobrar + 0.009) return toast(`Las formas de pago suman ${dinero(pagado)} y la venta es de ${dinero(aCobrar)}: corregí los importes.`, true);
+    if (pagado < aCobrar - 0.009) {
+      const cli = clientes.find(c => String(c.id) === f.elements.cliente_id.value);
+      if (!cli) return toast(`Faltan ${dinero(aCobrar - pagado)}: a un consumidor final hay que cobrarle el total.`, true);
+      if (!cli.cta_cte_habilitada) return toast(`Faltan ${dinero(aCobrar - pagado)} y ${cli.nombre} no está habilitado para cuenta corriente: cobrá el total.`, true);
+      if (!confirm(`Las formas de pago suman ${dinero(pagado)} y la venta es de ${dinero(aCobrar)}.\n\n¿Dejar los ${dinero(aCobrar - pagado)} que faltan en la cuenta corriente de ${cli.nombre}?`)) return;
+      condicion = 'Cuenta corriente';
+    }
+  }
   if (condicion === 'Cuenta corriente' && !f.elements.cliente_id.value) return toast('Para vender a cuenta corriente elegí un cliente.', true);
   if (condicion === 'Cuenta corriente') {
     const sub = totalesLineas(lineasVenta()).total;
     const tot = sub + redondear(sub * Number(f.elements.percepcion_pct.value || 0) / 100);
-    if (!controlarCredito(f.elements.cliente_id.value, tot)) return;   // la deuda nace con la factura (remitos incluidos)
+    if (!controlarCredito(f.elements.cliente_id.value, tot - (pagos ? grillaVenta.total() : 0))) return;   // la deuda nace con la factura (remitos incluidos)
   }
-  if (condicion === 'Contado' && f.elements.medio.value === 'Efectivo' && !turno) return toast('La caja está cerrada: abrí un turno para cobrar en efectivo, o elegí otro medio o cuenta corriente.', true);
+  if (!pagos && condicion === 'Contado' && f.elements.medio.value === 'Efectivo' && !turno) return toast('La caja está cerrada: abrí un turno para cobrar en efectivo, o elegí otro medio o cuenta corriente.', true);
   if (txt('nro_factura') && f.elements.tipo_comprobante.value === 'Sin comprobante fiscal') return toast('Elegí el tipo de factura para cargar el número.', true);
   const { data: nuevaId, error } = await sb.rpc('registrar_venta', {
     p_cliente_id: f.elements.cliente_id.value ? Number(f.elements.cliente_id.value) : null,
@@ -3568,13 +3974,15 @@ $('#frmVenta').addEventListener('submit', async e => {
     p_tipo_comprobante: f.elements.tipo_comprobante.value,
     p_nro_factura: txt('nro_factura'),
     p_condicion: condicion,
-    p_medio: f.elements.medio.value,
-    p_cuenta_id: Number(f.elements.cuenta_id.value) || null,
+    p_medio: pagos ? pagos[0].medio : f.elements.medio.value,
+    p_cuenta_id: pagos ? null : Number(f.elements.cuenta_id.value) || null,
     p_notas: txt('notas'),
+    p_pagos: pagos,
   });
   if (error) return toast(mensajeError(error, 'Error al registrar la venta'), true);
   $('#dlgVenta').close();
-  toast(`Venta #${nuevaId} registrada` + (condicion === 'Contado' ? ` y cobrada con ${f.elements.medio.value}` : ' a cuenta corriente'));
+  toast(`Venta #${nuevaId} registrada` + (pagos ? ` · cobrado ${dinero(grillaVenta.total())} con ${pagos.length} forma(s) de pago` + (condicion === 'Cuenta corriente' ? '; el resto a cuenta corriente' : '')
+    : condicion === 'Contado' ? ` y cobrada con ${f.elements.medio.value}` : ' a cuenta corriente'));
   await Promise.all([cargarVentas(), cargarOrdenes(), cargarPresupuestos(), refrescarMovimientos()]);
 });
 
@@ -4500,7 +4908,7 @@ function renderCaja() {
   // Efectivo en caja y, por cada cuenta (Banco, Mercado Pago), lo que entró y salió en este turno
   const neto = lista => lista.reduce((t, m) => t + (m.tipo === 'Ingreso' ? 1 : -1) * Number(m.importe), 0);
   const tarjetas = [{ nombre: 'Efectivo en caja', total: Number(turno.efectivo_inicial) + neto(activos.filter(m => m.medio === 'Efectivo')) }];
-  cuentas.filter(c => !['Efectivo', 'Técnico'].includes(c.tipo)).forEach(c => tarjetas.push({ nombre: `${c.nombre} (movimiento del turno)`, total: neto(activos.filter(m => m.cuenta_id === c.id)) }));
+  cuentas.filter(c => !['Efectivo', 'Técnico', ...CUENTAS_VALORES].includes(c.tipo)).forEach(c => tarjetas.push({ nombre: `${c.nombre} (movimiento del turno)`, total: neto(activos.filter(m => m.cuenta_id === c.id)) }));
   $('#cajaSaldos').innerHTML = tarjetas.map(s => `<div class="tarjeta"><span>${esc(s.nombre)}</span><b>${dinero(s.total)}</b></div>`).join('');
   $('#tbMovimientos').innerHTML = movimientosTurno.length ? movimientosTurno.map(m => {
     const quien = m.clientes?.nombre || m.proveedores?.nombre || '';
@@ -4547,10 +4955,21 @@ window.anularMovimiento = async id => {
   const m = movimientosTurno.find(x => x.id === id) || movimientosCuenta.find(x => x.id === id);
   let msg = `¿Anular este movimiento de ${dinero(m.importe)}? Queda registrado como anulado.`;
   if (m.concepto === 'Transferencia entre cuentas') msg += ' Se anulan las dos partes de la transferencia.';
+  // act. 15: un cobro con varias formas de pago se anula completo (todas sus partes)
+  let ids = [id];
+  if (m.pago_id) {
+    let q = sb.from('movimientos').select('id, importe').eq('fecha', m.fecha).eq('concepto', 'Cobro cliente').eq('anulado', false).not('pago_id', 'is', null);
+    q = m.cliente_id ? q.eq('cliente_id', m.cliente_id) : q.is('cliente_id', null);
+    const { data: partes } = await q;
+    if ((partes || []).length > 1) {
+      ids = partes.map(p => p.id);
+      msg = `Este movimiento es parte de un cobro con varias formas de pago (${partes.length} partes, total ${dinero(partes.reduce((t, p) => t + Number(p.importe), 0))}).\n\n¿Anular el cobro completo? Queda registrado como anulado y lo cobrado vuelve a quedar pendiente.`;
+    }
+  }
   if (!confirm(msg)) return;
-  const { error } = await sb.from('movimientos').update({ anulado: true }).eq('id', id);
+  const { error } = await sb.from('movimientos').update({ anulado: true }).in('id', ids);
   if (error) return toast(mensajeError(error, 'Error al anular'), true);
-  toast('Movimiento anulado');
+  toast(ids.length > 1 ? `Cobro anulado (${ids.length} partes)` : 'Movimiento anulado');
   await refrescarMovimientos();
   if (!$('#tab-cuentas').classList.contains('hidden')) cargarMovCuenta();
 };
@@ -4799,7 +5218,7 @@ $('#btnCuentaEgreso').addEventListener('click', () => abrirMovimiento('Egreso', 
 function abrirTransferencia(origen = null, destino = null) {
   const f = $('#frmTransferencia');
   f.reset();
-  const ops = cuentas.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
+  const ops = cuentas.filter(c => !CUENTAS_VALORES.includes(c.tipo)).map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
   f.elements.origen.innerHTML = ops; f.elements.destino.innerHTML = ops;
   f.elements.origen.value = String(origen ?? cuentaCaja()?.id);
   f.elements.destino.value = String(destino ?? cuentas.find(c => c.nombre === 'Banco')?.id ?? cuentas[1]?.id);
@@ -5301,6 +5720,7 @@ const REPORTES = {
   articulos: { nombre: 'Artículos más vendidos', fechas: true, armar: reporteArticulos },
   libroventas: { nombre: 'Libro IVA Ventas', fechas: true, armar: reporteLibroVentas },
   librocompras: { nombre: 'Libro IVA Compras', fechas: true, armar: reporteLibroCompras },
+  retenciones: { nombre: 'Retenciones sufridas', fechas: true, armar: reporteRetenciones },
   facturacion12: { nombre: 'Facturación 12 meses', fechas: false, armar: reporteFacturacion12 },
 };
 
@@ -5672,6 +6092,33 @@ async function reporteLibroVentas(d, h) {
     secciones: [{ titulo: 'Comprobantes emitidos', columnas: ['Fecha', 'Tipo', 'N°', 'Cliente', 'CUIT', 'Condición IVA', 'Neto 21 %', 'IVA 21 %', 'Neto 10,5 %', 'IVA 10,5 %', 'Exento / no discrimina', 'Percepciones', 'Total', 'Diferencia'],
       nums: [6, 7, 8, 9, 10, 11, 12], filas, totales: ['Total', '', '', '', '', '', sumar(filas, 6), sumar(filas, 7), sumar(filas, 8), sumar(filas, 9), sumar(filas, 10), sumar(filas, 11), sumar(filas, 12), ''],
       nota: 'El neto y el IVA se calculan con la alícuota de cada artículo (mano de obra y abonos al 21 %). La Factura C no discrimina IVA. "Diferencia" avisa si el importe que registraste no coincide con lo que suman las ventas / órdenes. Revisalo con tu contador antes de presentarlo.' }],
+  };
+}
+// ---------- Retenciones sufridas (Admin, act. 15): las que hicieron los clientes al pagar ----------
+async function reporteRetenciones(d, h) {
+  const movs = await traerTodo(() => sb.from('movimientos')
+    .select('id, fecha, importe, pago_id, descripcion, clientes(nombre, razon_social, cuit), formas_pago(retencion, certificado)')
+    .eq('medio', 'Retención').eq('anulado', false).gte('fecha', desdeISO(d)).lt('fecha', hastaISO(h)).order('fecha').order('id'));
+  // una retención (un certificado) puede estar repartida en varias facturas: se junta
+  const g = {};
+  for (const m of movs) {
+    const k = m.pago_id || 'm' + m.id;
+    const x = g[k] ??= { fecha: m.fecha, cliente: m.clientes?.razon_social || m.clientes?.nombre || '', cuit: m.clientes?.cuit || '',
+      tipo: m.formas_pago?.retencion || '', cert: m.formas_pago?.certificado || '', importe: 0, docs: [] };
+    x.importe = redondear(x.importe + Number(m.importe));
+    const doc = String(m.descripcion || '').split(' · ')[0];
+    if (doc && !x.docs.includes(doc)) x.docs.push(doc);
+  }
+  const lista = Object.values(g);
+  const filas = lista.sort((a, b) => a.tipo.localeCompare(b.tipo) || String(a.fecha).localeCompare(String(b.fecha)))
+    .map(x => [fecha(x.fecha), x.tipo, x.cert, x.cliente, x.cuit, x.docs.join(', '), x.importe]);
+  const porTipo = TIPOS_RETENCION.map(tp => [tp, redondear(lista.filter(x => x.tipo === tp).reduce((t, x) => t + x.importe, 0))]);
+  return {
+    titulo: 'Retenciones sufridas', subtitulo: `Del ${fecha(d)} al ${fecha(h)}${negocio.cuit ? ' · CUIT ' + negocio.cuit : ''}`,
+    tarjetas: [['Certificados', String(lista.length)], ...porTipo.filter(p => p[1] > 0).map(p => [`Retención ${p[0]}`, dinero(p[1])]), ['Total', dinero(sumar(filas, 6))]],
+    secciones: [{ titulo: 'Detalle por certificado', columnas: ['Fecha', 'Tipo', 'Certificado', 'Agente de retención (cliente)', 'CUIT', 'Comprobantes', 'Importe'],
+      nums: [6], filas, totales: ['Total', '', '', '', '', '', sumar(filas, 6)],
+      nota: 'Retenciones que hicieron los clientes al pagar, cargadas como forma de pago en los cobros. Son a favor del negocio: se computan en las declaraciones de IVA, Ingresos Brutos, Ganancias o SUSS. Guardá los certificados y revisalo con tu contador.' }],
   };
 }
 // ---------- 6. Libro IVA Compras (Admin) ----------
